@@ -1,0 +1,15 @@
+dist/
+*.bin
+*.nam
+*.wav
+*.prst
+*.zip
+test/emu/
+test/tmp*/
+test/results/
+shots/
+gp200/ref/
+gp200/test/shots/
+dist*/
+efeitos/saida/
+__pycache__/

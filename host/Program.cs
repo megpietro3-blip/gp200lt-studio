@@ -1,0 +1,130 @@
+// Estudio LT e Estudio GP-200 (nao oficiais): o mesmo programa, compilado com ou sem GP200. Serve a tela embutida so em 127.0.0.1 e abre o Edge em janela de aplicativo.
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Reflection;
+using System.IO.Compression; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Windows.Forms; using Microsoft.Win32;
+[assembly: AssemblyVersion("2.13.0.0")]
+#if GP200
+[assembly: AssemblyTitle("GP-200 Studio (unofficial)")] [assembly: AssemblyProduct("GP-200 Studio")] [assembly: AssemblyDescription("Independent editor for the GP-200")]
+#else
+[assembly: AssemblyTitle("LT Studio (unofficial)")] [assembly: AssemblyProduct("LT Studio")] [assembly: AssemblyDescription("Independent editor for GP-200LT")]
+#endif
+static class Program {
+#if GP200
+  const string Title = "GP-200 Studio (unofficial)", Key = "EstudioGP200EN", Feed = "gp200-win.txt", PortsTxt = "47210 to 47213"; static readonly int[] Ports = { 47210, 47211, 47212, 47213 };
+#else
+  const string Title = "LT Studio (unofficial)", Key = "EstudioLTEN", Feed = "lt-win.txt", PortsTxt = "47200 to 47203"; static readonly int[] Ports = { 47200, 47201, 47202, 47203 };
+#endif
+  static readonly Dictionary<string, string> Mime = new Dictionary<string, string> { {".html","text/html; charset=utf-8"},{".js","text/javascript; charset=utf-8"},{".css","text/css; charset=utf-8"},{".json","application/json; charset=utf-8"},{".txt","text/plain"},{".png","image/png"} };
+  static volatile Dictionary<string, byte[]> Files; static volatile string conn = ""; static volatile Dictionary<string, string> Art = new Dictionary<string, string>();
+  static string data, valeton, token, host; static int port, live; static long lastLive; static Process edge; static Form ui; static volatile bool quit; static bool noEdge;
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+
+  [STAThread] static int Main(string[] a) {
+    data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Key); string force = null; bool dry = false;
+    for (int i = 0; i < a.Length; i++) { if (a[i] == "--data" && i + 1 < a.Length) data = Path.GetFullPath(a[++i]); else if (a[i] == "--valeton" && i + 1 < a.Length) force = a[++i]; else if (a[i] == "--atualizacoes" && i + 1 < a.Length) { string u = a[++i]; if (u.StartsWith("http://127.0.0.1:", StringComparison.Ordinal)) Base = u; /* so para os testes */ } else if (a[i] == "--no-window") noEdge = true; else if (a[i] == "--quiet") dry = true; }
+    string id; using (var m5 = SHA256.Create()) id = BitConverter.ToString(m5.ComputeHash(Encoding.UTF8.GetBytes(data.ToLowerInvariant())), 0, 6).Replace("-", "");
+    bool first; using (var mx = new Mutex(true, "Local\\" + Key + "_" + id, out first)) using (var ev = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + Key + "_show_" + id)) {
+      if (!first) { ev.Set(); return 2; }
+      try {
+        Directory.CreateDirectory(data); LoadFiles(); UsePack(); valeton = force ?? FindValeton(); ScanArt();
+        var rnd = new byte[24]; using (var g = RandomNumberGenerator.Create()) g.GetBytes(rnd); token = BitConverter.ToString(rnd).Replace("-", "");
+        TcpListener l = null; foreach (int p in Ports) { try { l = new TcpListener(IPAddress.Loopback, p); l.ExclusiveAddressUse = true; l.Start(64); port = p; break; } catch (SocketException) { l = null; } }
+        if (l == null) { Say("The internal ports " + PortsTxt + " are in use by another program. Restart the computer and try again.", dry); return 3; }
+        host = "127.0.0.1:" + port; File.WriteAllText(Path.Combine(data, "port.txt"), port.ToString());
+        new Thread(() => { while (!quit) { try { var c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(_ => Serve(c)); } catch { if (!quit) Thread.Sleep(50); } } }) { IsBackground = true }.Start();
+        ThreadPool.SetMinThreads(24, 24);
+        if (!noEdge && !OpenEdge()) { Say("Could not find Microsoft Edge or Google Chrome. One of them is needed to open the window.", dry); return 4; }
+        ui = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None, Opacity = 0, Size = new System.Drawing.Size(1, 1), StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-3000, -3000) }; var hnd = ui.Handle;
+        new Thread(() => { while (!quit) if (ev.WaitOne(500)) Front(); }) { IsBackground = true }.Start();
+        long t0 = Environment.TickCount; lastLive = t0;
+        var t = new System.Windows.Forms.Timer { Interval = 500 }; t.Tick += (s, e) => { if (Volatile.Read(ref live) > 0) { lastLive = Environment.TickCount; return; } bool gone = noEdge || edge == null || edge.HasExited; long idle = unchecked((int)(Environment.TickCount - (int)Interlocked.Read(ref lastLive))); if (gone && idle > (everLive ? 4000 : 90000)) Application.ExitThread(); }; t.Start();
+        Application.Run(); quit = true; l.Stop(); return 0;
+      } catch (Exception e) { Say("Failed to start: " + e.Message, dry); return 1; } finally { quit = true; mx.ReleaseMutex(); }
+    }
+  }
+  static volatile bool everLive;
+  static void Say(string t, bool dry) { if (dry) Console.Error.WriteLine(t); else MessageBox.Show(t, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+  // ---- atualizacao: so o conteudo (telas e logica), nunca o .exe. Vem do nosso GitHub quando a pessoa clica, conferido por SHA-256.
+  const int Level = 2; const string Site = "https://github.com/megpietro3-blip/gp200lt-studio/releases/latest"; static string Base = "https://raw.githubusercontent.com/megpietro3-blip/gp200lt-studio/atualizacoes/";
+  static readonly string BuiltIn = Assembly.GetExecutingAssembly().GetName().Version.ToString(2); static volatile string ver = BuiltIn; static readonly object upLock = new object();
+  static string PackDir { get { return Path.Combine(data, "versao"); } }
+  static string Sha(byte[] b) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(b)).Replace("-", "").ToLowerInvariant(); }
+  /** "versao nivel arquivo sha256" */
+  static string[] Line(string t) { var p = (t ?? "").Trim().Split(' '); Version v; int n; if (p.Length != 4 || !Version.TryParse(p[0], out v) || !int.TryParse(p[1], out n) || p[3].Length != 64 || p[2].IndexOfAny(new[] { '/', '\\', ':', '?', '#', '%' }) >= 0 || !p[2].EndsWith(".zip", StringComparison.Ordinal)) return null; return p; }
+  static bool Newer(string a, string b) { return Version.Parse(a) > Version.Parse(b); }
+  static byte[] Fetch(string name, int max, int ms) { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; var q = (HttpWebRequest)WebRequest.Create(Base + name); q.UserAgent = "Estudio"; q.Timeout = ms; q.ReadWriteTimeout = ms; q.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+    using (var r = q.GetResponse()) using (var s = r.GetResponseStream()) using (var m = new MemoryStream()) { var b = new byte[65536]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { m.Write(b, 0, n); if (m.Length > max) throw new InvalidDataException("file too large"); } return m.ToArray(); } }
+  static Dictionary<string, byte[]> Unpack(byte[] zip) { var d = new Dictionary<string, byte[]>(); long sum = 0;
+    using (var z = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read)) foreach (var e in z.Entries) { if (e.Name.Length == 0 || e.Name != e.FullName || !Mime.ContainsKey(Path.GetExtension(e.Name))) throw new InvalidDataException("unexpected content"); sum += e.Length; if (sum > 60000000) throw new InvalidDataException("file too large"); using (var s = e.Open()) using (var m = new MemoryStream()) { s.CopyTo(m); d["/" + e.Name] = m.ToArray(); } }
+    foreach (string n in new[] { "/index.html", "/app.js", "/app.css", "/core.js", "/guard.js", "/catalog.json", "/drums.json" }) if (!d.ContainsKey(n)) throw new InvalidDataException("files missing"); return d; }
+  static void DropPack() { try { if (Directory.Exists(PackDir)) foreach (string n in new[] { "pacote.txt", "pacote.zip", "tentando.txt" }) File.Delete(Path.Combine(PackDir, n)); } catch { } }
+  /** Usa a versao baixada, se for mais nova que a do .exe e inteira. Se ela nao abriu duas vezes seguidas, volta para a do .exe. */
+  static void UsePack() { try { string t = Path.Combine(PackDir, "pacote.txt"), y = Path.Combine(PackDir, "tentando.txt"); if (!File.Exists(t)) return; var p = Line(File.ReadAllText(t)); byte[] z = File.ReadAllBytes(Path.Combine(PackDir, "pacote.zip"));
+      int tries = File.Exists(y) ? File.ReadAllText(y).Length : 0; if (p == null || int.Parse(p[1]) > Level || !Newer(p[0], BuiltIn) || Sha(z) != p[3] || tries >= 2) { DropPack(); return; } var f = Finish(Unpack(z)); File.WriteAllText(y, new string('x', tries + 1)); Files = f; conn = Conn(f); ver = p[0]; } catch { DropPack(); } }
+  /** Enderecos de internet que a tela pode usar: vem no index.html de cada versao, para uma versao nova nao precisar de outro .exe. So https://nome, e no maximo 6. */
+  static string Conn(Dictionary<string, byte[]> f) { var o = new StringBuilder(); var m = System.Text.RegularExpressions.Regex.Match(Encoding.UTF8.GetString(f["/index.html"]), "<meta name=\"conexoes\" content=\"([^\"]*)\">"); if (m.Success) { int k = 0; foreach (string u in m.Groups[1].Value.Split(' ')) if (k < 6 && System.Text.RegularExpressions.Regex.IsMatch(u, @"\Ahttps://[a-z0-9-]+(\.[a-z0-9-]+)+\z")) { o.Append(' ').Append(u); k++; } } return o.ToString(); }
+  static byte[] Look() { string e; try { var p = Line(Encoding.ASCII.GetString(Fetch(Feed, 1000, 8000))); if (p == null) e = "strange answer"; else { bool n = Newer(p[0], ver); return Encoding.UTF8.GetBytes("{\"atual\":" + Js(ver) + ",\"nova\":" + (n ? Js(p[0]) : "null") + ",\"pode\":" + (int.Parse(p[1]) <= Level ? "true" : "false") + "}"); } } catch { e = "no internet"; } return Encoding.UTF8.GetBytes("{\"atual\":" + Js(ver) + ",\"nova\":null,\"err\":" + Js(e) + "}"); }
+  static byte[] Update() { lock (upLock) try { string t = Encoding.ASCII.GetString(Fetch(Feed, 1000, 8000)).Trim(); var p = Line(t); if (p == null || int.Parse(p[1]) > Level || !Newer(p[0], ver)) throw new InvalidDataException("there is no new version for this app"); byte[] z = Fetch(p[2], 30000000, 30000); if (Sha(z) != p[3]) throw new InvalidDataException("the file arrived different from expected"); var f = Finish(Unpack(z));
+      Directory.CreateDirectory(PackDir); DropPack(); File.WriteAllBytes(Path.Combine(PackDir, "pacote.zip"), z); File.WriteAllText(Path.Combine(PackDir, "tentando.txt"), "x"); File.WriteAllText(Path.Combine(PackDir, "pacote.txt"), t); Files = f; conn = Conn(f); ver = p[0]; return Encoding.UTF8.GetBytes("{\"ok\":true}"); } catch (Exception e) { return Encoding.UTF8.GetBytes("{\"ok\":false,\"err\":" + Js(e is WebException ? "a internet falhou" : e.Message) + "}"); } }
+  static void LoadFiles() { var f = new Dictionary<string, byte[]>(); var asm = Assembly.GetExecutingAssembly(); foreach (string n in asm.GetManifestResourceNames()) { if (!Mime.ContainsKey(Path.GetExtension(n))) continue; using (var s = asm.GetManifestResourceStream(n)) using (var m = new MemoryStream()) { s.CopyTo(m); f["/" + n] = m.ToArray(); } } Files = Finish(f); conn = Conn(f); }
+  static Dictionary<string, byte[]> Finish(Dictionary<string, byte[]> f) {
+#if GP200
+    f["/data.js"] = Encoding.UTF8.GetBytes("window.APPDATA={win:1,catalog:" + Encoding.UTF8.GetString(f["/catalog.json"]) + ",drums:" + Encoding.UTF8.GetString(f["/drums.json"]) + "};");
+    f["/index.html"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(f["/index.html"]).Replace("<!--DATA-->", "<script src=\"/data.js\"></script>"));
+#endif
+    f["/"] = f["/index.html"]; return f; }
+
+  // ---- pasta da Valeton: so leitura
+  static bool IsValeton(string d) { try { return !string.IsNullOrEmpty(d) && Directory.Exists(Path.Combine(d, @"Resource\GP-200\effects_bg")); } catch { return false; } }
+  static string FindValeton() {
+    var c = new List<string>(); try { c.Add(File.ReadAllText(Path.Combine(data, "valeton.txt")).Trim()); } catch { }
+    foreach (var r in new[] { Registry.LocalMachine, Registry.CurrentUser }) foreach (string k in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" }) try { using (var u = r.OpenSubKey(k)) { if (u == null) continue; foreach (string s in u.GetSubKeyNames()) using (var x = u.OpenSubKey(s)) { string n = (x == null ? null : x.GetValue("DisplayName") as string) ?? ""; if (n.IndexOf("GP-200", StringComparison.OrdinalIgnoreCase) < 0) continue; string d = x.GetValue("InstallLocation") as string; if (!string.IsNullOrEmpty(d)) c.Add(d.Trim('"')); } } } catch { }
+    foreach (var d in DriveInfo.GetDrives()) if (d.DriveType == DriveType.Fixed) foreach (string p in new[] { "Program Files", "Program Files (x86)" }) c.Add(Path.Combine(d.Name, p, "Valeton", "GP-200"));
+    foreach (string d in c) if (IsValeton(d)) return Path.GetFullPath(d); return null;
+  }
+  static void ScanArt() {
+    var r = new Dictionary<string, string>(); if (!IsValeton(valeton)) { valeton = null; Art = r; return; } string b = Path.Combine(valeton, @"Resource\GP-200");
+    try { foreach (string d in Directory.GetDirectories(Path.Combine(b, "effects_bg"))) foreach (string f in Directory.GetFiles(d, "*.png")) r["fx:" + Path.GetFileName(d) + "/" + Path.GetFileNameWithoutExtension(f)] = f; } catch { }
+    try { foreach (string f in Directory.GetFiles(Path.Combine(b, "Knob"), "*.png")) r["knob:" + Path.GetFileNameWithoutExtension(f)] = f; } catch { }
+    try { foreach (string f in Directory.GetFiles(Path.Combine(b, "Background"), "chain_icon_*.png")) r["chain:" + Path.GetFileNameWithoutExtension(f).Substring(11)] = f; } catch { }
+    Art = r;
+  }
+  static string Exe() { if (valeton == null) return null; string e = Path.Combine(valeton, "GP-200.exe"); return File.Exists(e) ? e : null; }
+
+  // ---- janela
+  static string FindBrowser() { foreach (string n in new[] { "msedge.exe", "chrome.exe" }) { foreach (var r in new[] { Registry.LocalMachine, Registry.CurrentUser }) try { using (var k = r.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + n)) { string p = k == null ? null : k.GetValue(null) as string; if (p != null && File.Exists(p.Trim('"'))) return p.Trim('"'); } } catch { }
+      foreach (var f in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.LocalApplicationData }) { string p = Path.Combine(Environment.GetFolderPath(f), n[0] == 'm' ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe"); if (File.Exists(p)) return p; } } return null; }
+  static bool OpenEdge() { string b = FindBrowser(); if (b == null) return false;
+    edge = Process.Start(new ProcessStartInfo(b, "--app=http://" + host + "/ --user-data-dir=\"" + Path.Combine(data, "janela") + "\" --window-size=1750,940 --no-first-run --no-default-browser-check --disable-background-mode --disable-sync --disable-extensions --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows") { UseShellExecute = false }); return edge != null; }
+  static void Front() { try { if (edge == null) return; if (edge.HasExited) { if (Volatile.Read(ref live) == 0) OpenEdge(); return; } edge.Refresh(); IntPtr h = edge.MainWindowHandle; if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); } } catch { } }
+
+  // ---- HTTP
+  static void Serve(TcpClient c) { try { using (c) { c.ReceiveTimeout = 8000; c.SendTimeout = 15000; c.NoDelay = true; var s = c.GetStream();
+      var buf = new byte[16384]; int n = 0, end = -1; while (end < 0) { if (n == buf.Length) return; int r = s.Read(buf, n, buf.Length - n); if (r <= 0) return; n += r; for (int i = Math.Max(0, n - r - 3); i + 3 < n; i++) if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) { end = i; break; } }
+      string[] ln = Encoding.ASCII.GetString(buf, 0, end).Split(new[] { "\r\n" }, StringSplitOptions.None), rq = ln[0].Split(' '); if (rq.Length != 3) { Send(s, 400, null, null); return; }
+      var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (int i = 1; i < ln.Length; i++) { int k = ln[i].IndexOf(':'); if (k > 0) { string key = ln[i].Substring(0, k).Trim(); if (h.ContainsKey(key)) { Send(s, 400, null, null); return; } h[key] = ln[i].Substring(k + 1).Trim(); } }
+      string v; if (!h.TryGetValue("Host", out v) || v != host) { Send(s, 403, null, null); return; }
+      if (h.TryGetValue("Origin", out v) && v != "http://" + host) { Send(s, 403, null, null); return; }
+      if (h.TryGetValue("Sec-Fetch-Site", out v) && v != "same-origin" && v != "none") { Send(s, 403, null, null); return; }
+      string path = rq[1]; int q = path.IndexOf('?'); if (q >= 0) path = path.Substring(0, q);
+      if (rq[0] == "GET") Get(s, path); else if (rq[0] == "POST") { if (!h.TryGetValue("X-Token", out v) || v != token || !h.ContainsKey("Origin")) { Send(s, 403, null, null); return; } Post(s, path); } else Send(s, 405, null, null);
+    } } catch { } }
+  static void Get(Stream s, string p) {
+    byte[] b; if (Files.TryGetValue(p, out b)) { Send(s, 200, Mime[p == "/" ? ".html" : Path.GetExtension(p)], b); return; }
+    if (p.StartsWith("/art/", StringComparison.Ordinal)) { string f; if (Art.TryGetValue(Uri.UnescapeDataString(p.Substring(5)), out f) && File.Exists(f)) Send(s, 200, "image/png", File.ReadAllBytes(f)); else Send(s, 404, null, null); return; }
+    if (p == "/api/status") { var o = new StringBuilder("{\"ver\":" + Js(ver) + ",\"token\":\"" + token + "\",\"exe\":" + (Exe() != null ? "true" : "false") + ",\"dir\":" + (valeton == null ? "null" : Js(valeton)) + ",\"art\":["); bool f = true; foreach (string k in Art.Keys) { if (!f) o.Append(','); f = false; o.Append(Js(k)); } Send(s, 200, Mime[".json"], Encoding.UTF8.GetBytes(o + "]}")); return; }
+    if (p == "/api/update") { Send(s, 200, Mime[".json"], Look()); return; }
+    if (p == "/api/alive") { byte[] hd = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"), dot = { 46 }; s.Write(hd, 0, hd.Length); everLive = true; Interlocked.Increment(ref live); try { while (!quit) { s.Write(dot, 0, 1); Thread.Sleep(1000); } } finally { Interlocked.Decrement(ref live); } return; }
+    Send(s, 404, null, null);
+  }
+  static void Post(Stream s, string p) {
+    if (p == "/api/update") { Send(s, 200, Mime[".json"], Update()); return; }
+    if (p == "/api/ok") { try { File.Delete(Path.Combine(PackDir, "tentando.txt")); } catch { } Send(s, 200, Mime[".json"], Encoding.UTF8.GetBytes("{\"ok\":true}")); return; }
+    if (p == "/api/site") { try { Process.Start(new ProcessStartInfo(Site) { UseShellExecute = true }); } catch { } Send(s, 200, Mime[".json"], Encoding.UTF8.GetBytes("{\"ok\":true}")); return; }
+    if (p == "/api/pick") { string r = "{\"ok\":false}"; ui.Invoke((MethodInvoker)delegate { using (var d = new FolderBrowserDialog { Description = "Choose the folder of Valeton's GP-200 program", ShowNewFolderButton = false }) { ui.Activate(); if (d.ShowDialog(ui) == DialogResult.OK) { if (IsValeton(d.SelectedPath)) { File.WriteAllText(Path.Combine(data, "valeton.txt"), d.SelectedPath); valeton = d.SelectedPath; ScanArt(); r = "{\"ok\":true}"; } else r = "{\"ok\":false,\"msg\":\"This folder does not have the GP-200 pictures.\"}"; } } }); Send(s, 200, Mime[".json"], Encoding.UTF8.GetBytes(r)); return; }
+    if (p == "/api/open-valeton") { bool ok = false; string e = Exe(); if (e != null) try { Process.Start(new ProcessStartInfo(e) { WorkingDirectory = valeton, UseShellExecute = true }); ok = true; } catch { } Send(s, 200, Mime[".json"], Encoding.UTF8.GetBytes("{\"ok\":" + (ok ? "true" : "false") + "}")); return; }
+    Send(s, 404, null, null);
+  }
+  static string Js(string t) { var o = new StringBuilder("\""); foreach (char c in t) { if (c == '"' || c == '\\' || c < 32 || c > 126) o.AppendFormat("\\u{0:x4}", (int)c); else o.Append(c); } return o + "\""; }
+  static void Send(Stream s, int code, string mime, byte[] b) { b = b ?? new byte[0]; string st = code == 200 ? "OK" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : "Error";
+    byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 " + code + " " + st + "\r\nContent-Type: " + (mime ?? "text/plain") + "\r\nContent-Length: " + b.Length + "\r\nCache-Control: " + (mime == "image/png" ? "private, max-age=3600" : "no-store") + "\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self'" + conn + "; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nPermissions-Policy: midi=(self)\r\nConnection: close\r\n\r\n"); s.Write(h, 0, h.Length); s.Write(b, 0, b.Length); s.Flush(); }
+}

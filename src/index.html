@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="conexoes" content="https://estudio-timbres.cantinho-rp.workers.dev https://generativelanguage.googleapis.com"><title>LT Studio (unofficial)</title><link rel="icon" href="/icon.png"><link rel="stylesheet" href="/app.css"><script src="/cores.js"></script></head>
+<body><div id="view"><div id="stage">
+<header>
+  <div class="logo"><svg viewBox="0 0 48 34"><rect x="1.5" y="1.5" width="45" height="31" rx="5"/><circle cx="12" cy="11" r="4"/><circle cx="24" cy="11" r="4"/><circle cx="36" cy="11" r="4"/><path d="M8 25h8M20 25h8M32 25h8"/></svg><div><b>LT STUDIO</b><span>unofficial editor for GP-200LT</span></div></div>
+  <button id="conn" class="conn">Connect</button>
+  <div class="hb"><button id="b-ir">IR</button><button id="b-nam">NAM</button><button id="b-snap">SnapTone</button><button id="b-ia" class="ia" title="Describe a sound and the AI builds the preset">AI</button><button id="b-efx" class="ia" title="Create your own effects">Effects</button></div>
+  <div class="hb drum"><span>DRUMS</span><button id="d-play" title="Play / stop">▶</button><select id="d-pat" title="Rhythm"></select><input id="d-bpm" type="number" min="40" max="250" title="BPM"><span class="u">BPM</span><input id="d-vol" type="range" min="0" max="100" title="Drum volume"><output id="d-volv">0</output><button id="b-loop" title="Record and play loops with the pedal's looper">Looper</button></div>
+  <div class="hb"><span>SIZE</span><select id="zoom"><option value="0">Fit</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.2">120%</option></select></div>
+  <div class="hb"><button id="b-glob" title="Input, output, USB, MIDI, footswitches and global EQ">Settings</button><button id="b-fw" title="Check a firmware file">Firmware</button><button id="b-bak" title="Backup copy">Backup</button><button id="b-cor" title="App colors" aria-label="App colors" aria-haspopup="true"><i></i></button><button id="b-cfg" title="Help and options">?</button></div>
+</header>
+<section id="panel">
+  <div id="art"></div>
+  <aside id="models"><select id="mtype" title="Effect type of this block"></select><input id="msearch" placeholder="Search"><div id="mlist"></div></aside>
+  <div id="patch">
+    <div class="pname"><b id="pno">--</b><input id="pnm" maxlength="16" title="Preset name" spellcheck="false"><button id="pprev" title="Previous preset">◀</button><button id="pnext" title="Next preset">▶</button></div>
+    <div class="card"><label>Volume<input id="pvol" type="range" min="0" max="100"><output id="pvolv"></output></label><label>Pan<input id="ppan" type="range" min="-100" max="100"><output id="ppanv"></output></label><label>Tempo<input id="ptempo" type="number" min="40" max="250"><span class="u">BPM</span></label><label>Style<select id="pstyle" title="Preset category"></select></label></div>
+    <div class="card set"><div class="hd">Preset settings<button id="b-set" title="Expression, quick access and FX loop">⚙</button></div><div id="psum"></div></div>
+  </div>
+</section>
+<section id="ab" class="hidden"><div id="ab-no" class="hidden"></div><div id="ab-yes"><button id="ab-on">Turn on A/B</button><button id="ab-help" title="How it works">?</button><span id="ab-tip">Splits the chain into two parallel paths.</span>
+  <div id="ab-ctl"><span id="ab-mv"><b id="ab-bk"></b><button id="ab-l" title="Move left">◀</button><button data-g="0" title="Before the split">Before</button><button data-g="1">A</button><button data-g="2">B</button><button data-g="3" title="After the merge">After</button><button id="ab-r" title="Move right">▶</button></span>
+  <label title="Double click: halfway">Mix<input id="ab-blend" type="range" min="0" max="200"><output id="ab-blend-v"></output></label><label>Pan A<input id="ab-panA" type="range" min="-100" max="100"><output id="ab-panA-v"></output></label><label>Pan B<input id="ab-panB" type="range" min="-100" max="100"><output id="ab-panB-v"></output></label><button id="ab-inv" title="Flips the polarity of path B">Invert B</button><label title="Right delays A, left delays B">Delay<input id="ab-align" type="range" min="-95" max="95"><output id="ab-align-v"></output></label><button id="ab-fit" title="Sets the Delay that lines up A and B, from the blocks turned on in each path">Align</button></div><button id="ab-w" class="hidden"></button></div></section>
+<section id="chain"></section>
+<section id="cenas" class="hidden"></section>
+<section id="list">
+  <h3>Presets <span id="dirty"></span></h3><input id="psearch" placeholder="Search">
+  <div class="tools"><button id="t-save" title="Save to the pedal">Save</button><button id="t-as" title="Save to another slot">Save to…</button><button id="t-in" title="Open a .prst file">Open</button><button id="t-out" title="Store in a .prst file">Export</button></div>
+  <div class="tools"><button id="h-des" title="Undoes the last change (Ctrl+Z). Works for effect, knob, on/off, order and A/B">↶ Undo</button><button id="h-ref" title="Redoes what was undone (Ctrl+Y)">↷ Redo</button><button id="h-gra" title="Throws away the changes and leaves the preset as saved on the pedal">As it was</button></div>
+  <div class="tools"><button id="t-undo" title="Brings back what was stored before the last save">Undo save</button><button id="t-names" title="Read the names again">Reload</button></div>
+  <div class="tools"><button id="t-vol" title="Makes the presets equally loud">Equal volume</button><button id="t-cop" title="Builds a tone similar to a recording">Copy sound</button></div>
+  <div class="tools"><button id="t-pac" title="One file with the preset and its NAMs, IRs and scenes">Complete preset</button><button id="t-show" title="Plays the song's backing track and changes preset and scene at the set time">Show mode</button></div>
+  <div id="plist"></div>
+  <div id="info"><h4>Information</h4><label>Author<input id="iauthor" maxlength="16" spellcheck="false"></label><label>Note<textarea id="inote" maxlength="40" rows="2" spellcheck="false"></textarea></label></div>
+</section>
+<div id="status"><span id="stxt">Disconnected</span></div><div id="dsp" class="hidden"><span id="dspt"></span><i><b></b></i></div>
+</div></div>
+<div id="pop" class="hidden"></div><div id="ov" class="hidden"></div><div id="toast" role="status"></div>
+<!--DATA--><script src="/gp200usb.js"></script><script src="/painel.js"></script><script src="/nam_engine.js"></script><script src="/dsp_fit.js"></script><script src="/nam_a2lite.js"></script><script src="/record.js"></script><script src="/importers.js"></script><script src="/motores.js"></script><script src="/timbre.js"></script><script src="/volume.js"></script><script src="/efeito.js"></script><script src="/instala.js"></script><script src="/iatela.js"></script><script src="/efeitotela.js"></script><script src="/escuta.js"></script><script src="/somtela.js"></script><script src="/pacote.js"></script><script src="/show.js"></script><script src="/abertura.js"></script><script src="/voltar.js"></script><script src="/looper.js"></script><script src="/guard.js"></script><script src="/desenhos.js"></script><script src="/motor3d.js"></script><script src="/equip3d.js"></script><script src="/palco.js"></script><script src="/cenas.js"></script><script src="/montafw.js"></script><script src="/atualiza.js"></script><script src="/core.js"></script><script src="/app.js"></script></body></html>
