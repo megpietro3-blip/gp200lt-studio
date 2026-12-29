@@ -32,6 +32,17 @@ const cofre={poe(...a){ return gravando=gravando.then(()=>this.guarda(...a)); },
   async le(tipo,slot,nome){ try{ await gravando; const v=await DB.le('arq',tipo+':'+slot+':'+nome)||await DB.le('arq',tipo+':'+nome).then(v=>v&&!v.duvida?v:null); return v&&v.dados&&v.dados.length?v:null; }catch(e){ return null; } },
   async ren(tipo,slot,de,para){ const v=await this.le(tipo,slot,de); if(v) await this.poe(tipo,slot,para,v.arq,v.dados); }};
 
+// ------------------------------------------------------------- presets substituidos: como cada slot estava antes de gravar por cima
+const COP='antes:', COPMAX=300;
+let fila=Promise.resolve(); const ult=new Map();
+const copias={
+  /** Nunca atrapalha a gravacao: se o banco falhar, so nao fica copia. Uma troca pode gravar o slot duas ou tres vezes seguidas; vale a primeira. */
+  poe(pc,data,agora=Date.now()){ const d=Uint8Array.from(data), u=ult.get(pc); if(u&&(agora-u.t<5000||igual(u.d,d))) return fila; ult.set(pc,{t:agora,d});
+    return fila=fila.then(async()=>{ const K=(await DB.chaves('arq')).filter(k=>String(k).startsWith(COP)).sort(), w=K.filter(k=>k.endsWith(':'+pc)).pop(), v=w&&await DB.le('arq',w); if(v&&igual(v.data,d)) return;
+      await DB.poe('arq',COP+String(agora).padStart(14,'0')+':'+pc,{pc,data:d,quando:agora}); for(const k of K.slice(0,Math.max(0,K.length+1-COPMAX))) await DB.tira('arq',k); }).catch(()=>{}); },
+  /** Da mais nova para a mais antiga. */
+  async lista(){ await fila; return (await tx('arq','readonly',o=>o.getAll(IDBKeyRange.bound(COP,COP+'\uffff')))).filter(v=>v&&v.data&&v.data.length).reverse(); }};
+
 /** x: {dlg,ask,esc,toast,tell,pick,saveFile,ped,cat,C,FAMNAM,KIND,aparelho,nome(pc),slot(pc),livre(),sair(),mostra(),lerLista(kind),paraPrst(p),namDaPedaleira(i)|null,emUso(kind,i),proprios:{guardados(),guarda(o)}|null} */
 function tela(x){ const {esc,ped,cat,KIND}=x, bytes=async f=>new Uint8Array(await f.arrayBuffer());
 /** NAM, IR e SnapTone que o preset usa, sem repetir. */
@@ -60,6 +71,11 @@ async function abre(f){ if(f.size>MAXF) throw Error('this file is too large'); c
   const sub=A.map((a,i)=>v.V[i][0]==='g'?KIND[a.tipo].get(+v.V[i].slice(1)):'').filter(Boolean); if(sub.length&&!await x.ask('Replace on the pedal','<p>This will be replaced: '+sub.map(n=>'“'+esc(n)+'”').join(', ')+'.</p><p>Other presets that use '+(sub.length>1?'those slots':'that slot')+' will change their sound too.</p>','Replace','bad')) return;
   let feitos=0; for(let i=0;i<A.length;i++){ const a=A[i], m=v.V[i], s=+m.slice(1); if(m==='n') continue; if(m[0]==='g'){ const nome=await KIND[a.tipo].put(s,new File([a.dados],a.arq||a.nome),a.nome); if(!nome) return x.toast('I stopped: '+TIPO[a.tipo]+' “'+a.nome+'” was not written. The preset was not changed'+(feitos?'; the previous files are already on the pedal.':'.'),true); feitos++; } for(const k of a.k){ p.blocks[k].id=novoId(a,k,s); if(o.cenas) o.cenas.keys[k]=p.blocks[k].id>>>0; } }
   const w=await ped.save(v.pc,{data:x.C.buildData(p,cat)}); let semC=''; if(w.ok&&v.cenas) try{ await ped.scPoe(o.cenas); }catch(e){ semC=e.message; } x.mostra(v.pc); if(!w.ok) x.toast('Saved, but not everything fit in the pedal memory. Check the blocks.'+(v.cenas?' The scenes were not written.':''),true); else if(semC) x.toast('Preset saved, but without the scenes: '+semC,true); else x.toast('“'+p.name+'” saved to '+x.slot(v.pc)+'.'); }
-return {exporta,abre,usa}; }
-return {zip,unzip,monta,le,crc,DB,cofre,tela};
+/** Presets que foram substituidos: escolhe um e abre pelo caminho normal, que pergunta o slot antes de gravar. */
+async function antigos(){ let L; try{ L=(await copias.lista()).flatMap(v=>{ try{ return [{...v,p:x.C.parseData(v.data)}]; }catch(e){ return []; } }); }catch(e){ return x.toast('Could not read the copies on this computer.',true); }
+  if(!L.length) return void x.tell('Replaced presets','<p>This app has not replaced any preset yet. When it does, the earlier version shows up here.</p>');
+  const v=await x.dlg({title:'Replaced presets',html:'<p>How each slot was before the app wrote over it. It keeps the last '+COPMAX+' copies, only on this computer. Scenes are not kept.</p><select id="ant" size="12" style="width:100%;height:auto">'+L.map((a,i)=>'<option value="'+i+'"'+(i?'':' selected')+'>'+esc(new Date(a.quando).toLocaleString([],{dateStyle:'short',timeStyle:'short'})+' · '+x.slot(a.pc)+' · '+a.p.name)+'</option>').join('')+'</select>',buttons:[['Close',null],['Open this one',1,'pri']],collect:b=>({i:+b.querySelector('#ant').value})});
+  if(v) await x.abreP(L[v.i].p,'<p>This is the copy kept before the write. Choose which slot it goes to. Scenes do not come back with it.</p>'); }
+return {exporta,abre,usa,antigos}; }
+return {zip,unzip,monta,le,crc,DB,cofre,copias,tela};
 });

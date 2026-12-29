@@ -38,10 +38,10 @@
   function slotToPc(slot, letter) {
     if (typeof letter === 'string') letter = letter.toUpperCase().charCodeAt(0) - 65;
     if (!(slot >= 1 && slot <= SLOT_MAX) || Math.floor(slot) !== slot) {
-      throw new UsbError('slot', 'slot must be 1-' + SLOT_MAX + ', recu ' + slot);
+      throw new UsbError('slot', 'slot must be 1- ' + SLOT_MAX + ', got ' + slot);
     }
     if (!(letter >= 0 && letter <= 3) || Math.floor(letter) !== letter) {
-      throw new UsbError('letter', 'letter doit etre 0-3 ou A-D, recu ' + letter);
+      throw new UsbError('letter', 'the letter must be A to D, got ' + letter);
     }
     return (slot - 1) * 4 + letter;
   }
@@ -72,7 +72,7 @@
 
   /** .prst (1224 octets) -> payload device (1184 octets). */
   function prstToDevicePayload(prst, destPc) {
-    if (prst.length !== PRST_SIZE) throw new UsbError('size', '.prst doit faire 1224 bytes, recu ' + prst.length);
+    if (prst.length !== PRST_SIZE) throw new UsbError('size', 'a .prst file has 1224 bytes, got ' + prst.length);
     const header = buildDeviceHeader(destPc, prst);
     const body = Uint8Array.from(prst.subarray ? prst.subarray(PRST_HDR_OFFSET, PRST_DATA_END) : prst.slice(PRST_HDR_OFFSET, PRST_DATA_END));
     body[PRST_PC_OFFSET] = destPc;
@@ -318,7 +318,7 @@
       const parse = g => g.map(m => parseReadChunk(m, sub, third));
       const got = await this._ask(request, m => !!parseReadChunk(m, sub, third), g => assembleReadChunks(parse(g), size).have >= size, ms);
       const r = assembleReadChunks(parse(got), size);
-      if (!r.data) throw new UsbError('badread', 'incomplete or unexpected-size read (' + r.have + ' octets)');
+      if (!r.data) throw new UsbError('badread', 'incomplete read or unexpected size (' + r.have + ' bytes)');
       return r.data;
     }
 
@@ -399,7 +399,7 @@
     /** Envia um registro de IR (0x100a envio, 0x100c renomear, 0x1008 apagar) pelo comando 0x12. */
     async irSend(record, o) {
       o = o || {};
-      if (this.busy) throw new UsbError('busy', 'another transfer is already running');
+      if (this.busy) throw new UsbError('busy', 'a transfer is already running');
       const frames = encodeRecords(0x12, [record]);
       this.busy = true;
       try {
@@ -421,9 +421,10 @@
     }
     async irUpload(slot, name, samples, o) {
       o = o || {};
-      await this.irSend(buildIrRecord(slot, name, samples), o);
+      const rec = buildIrRecord(slot, name, samples), a = this.blind ? null : await this.irSlot(slot, { timeoutMs: 1200 }).catch(() => null);
+      await this.irSend(rec, o);
       const nm = String(name).replace(/\s+$/, '');
-      return this._irConfirm(slot, s => s.state === 0 && s.name === nm, o);
+      return prova(await this._irConfirm(slot, s => s.state === 0 && s.name === nm, o), a, nm, new DataView(rec.value.buffer).getUint32(4, true));
     }
     async irRename(slot, name, o) {
       o = o || {};
@@ -468,7 +469,7 @@
      *  (ex. 0x1014 depois de uma gravacao) durante o envio e ate o.ackMs depois. { frames, ack | null } */
     async snapSend(record, o) {
       o = o || {};
-      if (this.busy) throw new UsbError('busy', 'another transfer is already running');
+      if (this.busy) throw new UsbError('busy', 'a transfer is already running');
       const frames = encodeRecords(0x12, [record]);
       return this._serial(async () => {
         if (!this.out || this.out.state === 'disconnected') throw new UsbError('noport', 'no output open');
@@ -504,9 +505,9 @@
     }
     /** Grava um blob (8192 bytes) no slot `id` : 0x1013 em 45 tramas, espera 0x1014, confere com 0x1012. */
     async snapUpload(id, name, blob, o) {
-      const nm = String(name).replace(/\s+$/, '');
-      const r = await this._snapOp(id, buildSnapRecord(id, name, blob), x => x.type === SNAP_T_ACK && x.value[0] === id, s => s.state === 0 && s.name === nm, o);
-      r.ackOk = r.ack ? snapAckOk(r.ack.value) : null;
+      const nm = String(name).replace(/\s+$/, ''), rec = buildSnapRecord(id, name, blob), a = this.blind ? null : await this.snapSlot(id, { timeoutMs: 1200 }).catch(() => null);
+      const r = await this._snapOp(id, rec, x => x.type === SNAP_T_ACK && x.value[0] === id, s => s.state === 0 && s.name === nm, o);
+      r.ackOk = r.ack ? snapAckOk(r.ack.value) : null; prova(r, a, nm, -1); if (r.confirmed && r.ackOk) r.prova = true;
       return r;
     }
     async snapRename(id, name, o) {
@@ -910,6 +911,13 @@
       return parseRecords(all);
     };
   }
+  /** O nome igual so prova a gravacao quando antes era outro. Regravar com o mesmo nome precisa de outra prova: a soma do IR ou a resposta da pedaleira.
+   *  a = o slot antes do envio. r.prova: true = gravou com certeza ; false = o nome bate, mas ja batia antes. */
+  function prova(r, a, nm, sum) {
+    const n = r.slot && r.slot.checksum;
+    r.prova = !!(r.confirmed && a && (a.state !== 0 || a.name !== nm || (n && sum >= 0 && (n === sum || n !== a.checksum))));
+    return r;
+  }
   // ---- IRs do usuario : 20 slots, 1024 amostras int32 (PCM24 com sinal estendido) a 44,1 kHz
   const IR_SLOTS = 20, IR_LEN = 1024;
   function irLabel(name) {
@@ -954,7 +962,7 @@
   }
   function snapCoeffs(arr, n, what) {
     if (!arr || arr.length !== n) throw new UsbError('blob', what + ': needs ' + n + ' values');
-    for (const v of arr) if (!Number.isFinite(v)) throw new UsbError('blob', what + ': non-finite value');
+    for (const v of arr) if (!Number.isFinite(v)) throw new UsbError('blob', what + ': value is not finite');
   }
   /** Blob de 8192 bytes (mesmo layout de snaptone_format.build_blob) : FIR A no offset 0, FIR B logo depois. */
   function buildSnapBlob(o) {

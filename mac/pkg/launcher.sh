@@ -11,9 +11,20 @@ newer() { awk -v a="$1" -v b="$2" 'BEGIN{n=split(a,x,".");m=split(b,y,".");if(m>
 sha() { /usr/bin/shasum -a 256 "$1" | cut -d ' ' -f 1; }
 # linha "versao nivel arquivo sha256"
 good() { [ $# -eq 4 ] && case "$1" in ''|*[!0-9.]*) return 1;; esac && [ "$2" = 1 ] && case "$3" in *[!A-Za-z0-9._-]*|.*) return 1;; *.html) ;; *) return 1;; esac && [ ${#4} -eq 64 ]; }
+# a pagina deixa a marca "EstudioOK:versao;" nos dados da janela quando abre ate o fim
+opened() { grep -aqsF "EstudioOK:$1;" "$DEST/janela/Default/Local Storage/leveldb/"* 2>/dev/null; }
+is() { [ "$(cat "$NEW/$1" 2>/dev/null)" = "$2" ]; }
 # usa a versao baixada antes, se for mais nova que esta e estiver inteira
 SRC="$RES/@FILE@"; CUR="$VER"
 if [ -f "$NEW/atual.txt" ] && [ -f "$NEW/@FILE@" ]; then set -f; set -- $(head -n 1 "$NEW/atual.txt"); set +f; if good "$@" && newer "$1" "$VER" && [ "$(sha "$NEW/@FILE@")" = "$4" ]; then SRC="$NEW/@FILE@"; CUR="$1"; fi; fi
+# a versao baixada ja abriu direito alguma vez? Se foi aberta ha mais de 1 minuto e nunca deu sinal, pergunta antes de voltar para a que veio neste programa
+if [ "$CUR" != "$VER" ] && ! is abriu.txt "$CUR"; then
+  if opened "$CUR"; then printf '%s\n' "$CUR" > "$NEW/abriu.txt"; rm -f "$NEW/tentando.txt"
+  elif ! is tentando.txt "$CUR"; then printf '%s\n' "$CUR" > "$NEW/tentando.txt"
+  elif [ -n "$(find "$NEW/tentando.txt" -mmin +1 2>/dev/null)" ]; then
+    if /usr/bin/osascript -e 'activate' -e "display dialog \"Version $CUR may not have opened correctly last time. Go back to $VER? Your settings stay as they are.\" with title \"@NAME@\" buttons {\"It works\", \"Go back\"} default button 2 cancel button 1" >/dev/null 2>&1; then
+      printf '%s\n' "$CUR" > "$NEW/ruim.txt"; rm -f "$NEW/atual.txt" "$NEW/tentando.txt"; SRC="$RES/@FILE@"; CUR="$VER"
+    else printf '%s\n' "$CUR" > "$NEW/abriu.txt"; rm -f "$NEW/tentando.txt"; fi; fi; fi
 update() {
   LINE="$(/usr/bin/curl -fsS --proto '=https' --max-time 8 "$FEED/@FEED@" 2>/dev/null | head -n 1)" || return 0
   set -f; set -- $LINE; set +f
@@ -21,7 +32,7 @@ update() {
   if [ $# -eq 4 ] && case "$1" in *[!0-9.]*) false;; esac && case "$2" in [2-9]) ;; *) false;; esac && newer "$1" "$CUR"; then
     /usr/bin/osascript -e 'activate' -e "display dialog \"Version $1 is out. You use $CUR. This one must be downloaded from the project page.\" with title \"@NAME@\" buttons {\"Not now\", \"Open the page\"} default button 2 cancel button 1" >/dev/null 2>&1 && /usr/bin/open "https://github.com/megpietro3-blip/gp200lt-studio/releases/latest"
     return 0; fi
-  good "$@" && newer "$1" "$CUR" || return 0
+  good "$@" && newer "$1" "$CUR" && ! is ruim.txt "$1" || return 0
   /usr/bin/osascript -e 'activate' -e "display dialog \"Version $1 is out. You use $CUR. Update now? Your settings stay as they are.\" with title \"@NAME@\" buttons {\"Not now\", \"Update\"} default button 2 cancel button 1" >/dev/null 2>&1 || return 0
   mkdir -p "$NEW" && /usr/bin/curl -fsS --proto '=https' --max-time 90 --max-filesize 30000000 -o "$NEW/baixando" "$FEED/$3" 2>/dev/null
   if [ "$(sha "$NEW/baixando" 2>/dev/null)" != "$4" ]; then rm -f "$NEW/baixando"; say "Could not download the new version. The app stays on $CUR."; return 0; fi
