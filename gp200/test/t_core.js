@@ -37,5 +37,5 @@ process.on('unhandledRejection',e=>{console.log('REJEITADO',e.stack);process.exi
  console.log('mensagens',m.log.length);
  // portas
  const ports=(...n)=>{const o=new Map(),i=new Map();n.forEach((x,k)=>{o.set(k,{id:'o'+k,name:x});i.set(k,{id:'i'+k,name:x});});return {inputs:i,outputs:o};};const fp=(...n)=>{try{const r=C.findPorts(ports(...n));return r.out.name;}catch(e){return e.code;}};
- t('porta lt',fp('GP-200LT')==='model',fp('GP-200LT'));t('porta jr',fp('GP-200JR')==='model');t('porta mac',fp('Outro','GP-200')==='GP-200');t('nenhuma',!/GP/.test(fp('Outro')),fp('Outro'));console.log(fp('GP-200','GP-200'),fp('GP-200','GP-200LT'));
+ t('porta lt',fp('GP-200LT')==='model',fp('GP-200LT'));t('porta jr',fp('GP-200JR')==='model');t('porta mac',fp('Outro','GP-200')==='GP-200');t('none',!/GP/.test(fp('Outro')),fp('Outro'));console.log(fp('GP-200','GP-200'),fp('GP-200','GP-200LT'));
  done();})().catch(e=>{console.log('ERRO',e.stack);process.exit(2);});

@@ -29,7 +29,7 @@ const PC={ganho:{op:1,t:'volume, pan or tremolo',c:[['ganho',-60,30,0,'dB',1,'le
  soma:{op:12,t:'adds "de" into "para", to mix parallel paths',c:[['ganho',-60,18,0,'dB',1,'level of "de"'],['destino',-60,18,0,'dB',1,'level of what "para" already had']],q:[-100,100,'%','level of "de" moved']},
  reverb:{op:13,t:'small reverb',c:[['duracao',0.1,12,1.5,'s',1,'decay'],['tamanho',20,180,100,'%',0,'size'],['brilho',500,12000,5000,'Hz',0,'low = dark'],MIX]},
  lfo:{op:14,m:1,t:'modulation source, repeats by itself',c:[['vel',0.05,20,1,'Hz',2,'speed'],['forma',['seno','triangulo','quadrada','serra','sorteio','deriva'],'sine, triangle, square (stutter, slicer), saw, random steps, slow random'],['nota',0,19,0,'',0,'follows the pedal tempo: 0 off, 3 half, 6 quarter, 7 dotted eighth, 9 eighth, 12 sixteenth'],['fase',0,100,0,'%',0,'start point']],q:[-5,5,'oct','speed moved']},
- seguidor:{op:15,m:1,t:'modulation source, follows how hard you play',c:[['ganho',0,40,14,'dB',0,'sensitivity'],['ataque',0.5,500,8,'ms',1,'attack'],['volta',10,2000,180,'ms',0,'release'],['inverte',['nao','sim'],'no, yes']]}};
+ seguidor:{op:15,m:1,t:'modulation source, follows how hard you play',c:[['ganho',0,40,14,'dB',0,'sensitivity'],['ataque',0.5,500,8,'ms',1,'attack'],['volta',10,2000,180,'ms',0,'release'],['inverte',['nao','yes'],'no, yes']]}};
 const BUS=['linha','A','B','C','D','entrada'], NPC=14, NLG=9;
 // custo de cada peca em mil instrucoes por bloco de audio (medido no codigo da pedaleira emulado). 70 = uns 15% do processador, igual ao reverb pronto.
 const CUSTO={ganho:2,filtro:3,distorcao:19,compressor:6,gate:2,eco:11,phaser:13,tom:16,oitava:7,anel:6,lofi:6,soma:2,reverb:10,lfo:4,seguidor:4}, TETO=70;
