@@ -1,1 +1,1 @@
-2.23 2 lt-win-2.23.zip b6cc8dfc66a5ceee2a1cc1515e68ab1ae3deec8cc024c06b80694bbe5dd2d456
+2.24 2 lt-win-2.24.zip 8a102fd92b778416b1f31c4b2be0ee941db5d6abe182d5f3616aef0ddb8a7b38
