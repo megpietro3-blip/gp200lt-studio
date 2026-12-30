@@ -48,7 +48,7 @@ const ehAida=j=>!!(j&&j.model_data&&typeof j.model_data==='object'&&j.state_dict
 function hlxResumo(j){ const t=j.data.tone, blocos=[]; for(const d of ['dsp0','dsp1']){ const x=t[d]; if(!x||typeof x!=='object') continue; for(const k of Object.keys(x)) if(/^block\d+$/.test(k)&&x[k]&&typeof x[k]==='object'&&typeof x[k]['@model']==='string') blocos.push(x[k]['@model']); }
   const nm=j.data.meta&&typeof j.data.meta.name==='string'?j.data.meta.name:''; return {nome:nm.slice(0,40),blocos:blocos.slice(0,32),snaps:Object.keys(t).filter(k=>/^snapshot\d+$/.test(k)).length}; }
 /* modelo: 'lt' ou 'gp200'. unzip: async (bytes) -> {nome:bytes} (PACOTE.unzip). Devolve {tipo,rotulo,resumo,destino,blocos,avisos,erro,itens}.
-   destino: o que o programa ja sabe gravar (nam, ir, prst, pacote, efeito); null = so explica (fase 2). */
+   destino: o que o programa ja sabe gravar (nam, ir, prst, pacote, efeito, hlx = convertido pelo helix.js); null = so explica. */
 async function identifica(nome,u,o){ o=o||{}; nome=String(nome||''); const r=(tipo,rotulo,x)=>Object.assign({tipo,rotulo,nome,tamanho:u.length,resumo:'',destino:null,blocos:[],avisos:[],erro:null},x||{});
   if(!u||!u.length) return r('vazio','Arquivo vazio',{erro:'the file is empty'});
   if(u.length>64e6) return r('grande','Arquivo grande demais',{erro:'the file is over 64 MB; nothing the pedal uses is that big'});
@@ -71,7 +71,7 @@ async function identifica(nome,u,o){ o=o||{}; nome=String(nome||''); const r=(ti
       if(o.namPick){ let msg=null; try{ o.namPick(dec.decode(u),nome); }catch(e){ msg=String(e&&e.message||e); } n.lite=!msg; if(msg) return r('nam','Captura NAM',{blocos:bl,nam:n,resumo:res,erro:msg}); }
       if(!n.lite) return r('nam','Captura NAM',{blocos:bl,nam:n,resumo:res,erro:n.sr&&n.sr!==48000?'this capture was made at '+n.sr+' Hz; the pedal only runs 48 kHz captures':'this capture is not A2 Lite (the pedal only runs 48 kHz A2 Lite). Look for its A2 version, which includes the Lite one'});
       return r('nam','Captura NAM A2 Lite',{destino:'nam',blocos:bl,nam:n,resumo:res,avisos:n.comCab?['This capture already includes the cab. Turn the CAB block off, or the sound gets two cabs.']:[]}); }
-    if(ehHlx(j)){ const h=hlxResumo(j); return r('hlx','Helix preset (.hlx)',{hlx:h,resumo:(h.nome?'“'+h.nome+'” · ':'')+h.blocos.length+' blocos'+(h.snaps?' · '+h.snaps+' snapshots':''),avisos:['The app reads the Helix chain and builds the closest preset with the pedal\'s blocks. The Helix IR is not in the file.']}); }
+    if(ehHlx(j)){ const h=hlxResumo(j); return r('hlx','Helix preset (.hlx)',{hlx:h,destino:h.blocos.length?'hlx':null,resumo:(h.nome?'“'+h.nome+'” · ':'')+h.blocos.length+' blocos'+(h.snaps?' · '+h.snaps+' snapshots':''),avisos:['The app reads the Helix chain and builds the closest preset with the pedal\'s own blocks.']}); }
     if(ehAida(j)){ const m=j.model_data; return r('aidax','Modelo AIDA-X',{resumo:[typeof m.model==='string'?m.model:'',m.hidden_size?m.hidden_size+' unidades':'',m.sample_rate?m.sample_rate+' Hz':''].filter(Boolean).join(' · '),blocos:['amp','drive'],avisos:['An AIDA-X model does not run on the GP-200. You can look for the same gear as a NAM on TONE3000, or recreate the sound with a capture or a custom effect.']}); }
     return r('json','Arquivo JSON',{erro:'I did not recognize this JSON: it is not NAM, .vfx, Helix or AIDA-X'}); }
   return r('desconhecido','Arquivo desconhecido',{erro:'I did not recognize this file'+(/\.\w+$/.test(nome)?' ('+nome.split('.').pop()+')':'')+'. The pedal uses .nam (A2 Lite), .wav (IR), .prst, full preset (.zip), .fxlab and .vfx'}); }
@@ -123,7 +123,7 @@ function confere(item,ctx){ ctx=ctx||{}; const b=bloco(ctx.bloco)||bloco(item.bl
     if(slot===null&&!L.length) av.push('Read the pedal slots to choose where to save.');
     if(slot===null&&L.length) av.push('All '+n+' slots are taken: choose which one to replace.');
     return out({kind:k,slot,substitui:slot!==null&&L[slot]?L[slot]:null,onde:(k==='nam'?'NAM ':'IR ')+(slot!==null?slot+1:'?')}); }
-  if(item.destino==='prst'||item.destino==='pacote') return out({kind:item.destino,onde:'open preset (saved only when you save)'});
+  if(item.destino==='prst'||item.destino==='pacote'||item.destino==='hlx') return out({kind:item.destino,onde:'open preset (saved only when you save)'});
   if(item.destino==='efeito'){ if(ctx.modelo&&item.alvo&&item.alvo!==ctx.modelo) return out({erro:'this effect was made for the other pedal'}); return out({kind:'efeito',onde:'one of the custom effect places'}); }
   return out({erro:'this kind of file does not go straight to the pedal yet'}); }
 

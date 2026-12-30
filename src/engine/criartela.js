@@ -1,5 +1,5 @@
 /* criartela.js - janela "Criar/Importar": escolher o bloco, pedir o som (nome, descrição, arquivo ou link), conferir e colocar na pedaleira. Igual nos dois programas.
-   x: {dlg,ask,tell,esc,toast,pick,ls,modelo:'lt'|'gp200',ligada(),cadeia(),slots(kind),lerLista(kind),KIND,usa(kind,slot,familia),abrePrst(file),cofre,
+   x: {dlg,ask,tell,esc,toast,pick,ls,modelo:'lt'|'gp200',cat,ligada(),cadeia(),slots(kind),lerLista(kind),KIND,usa(kind,slot,familia),abrePrst(file),cofre,
        efeito:{abrir(txt),instala(nome,bytes,motor)},timbre:{abrir(txt)},site(url),volta(),fetch} */
 window.CRIARTELA=function(x){'use strict';
 const K=window.CRIAR, T=K.T3K, {esc}=x, FAMN=['PRE','WAH','DST','AMP','NR','CAB','EQ','MOD','DLY','RVB','VOL','NAM'];
@@ -48,15 +48,27 @@ function passoZip(){ const z=M.zip; return '<div class="row"><button id="cvp">�
 function plano(){ const i=M.item, b=B(), k=i.destino, sl=k==='nam'||k==='ir'?x.slots(k):null; return K.confere(i,{bloco:b&&b.id,modelo:x.modelo,slots:sl?{[k]:sl}:{},slot:M.slot,namNoPreset:k==='nam'&&x.temNam&&x.temNam()}); }
 function passoConferir(){ const i=M.item, p=plano(), b=K.bloco(p.bloco), lig=x.ligada(), linha=(t,v)=>v?'<tr><th>'+t+'</th><td>'+v+'</td></tr>':'';
   let h='<div class="row"><button id="cvp">← Back</button></div><h3>Check before saving</h3><table class="cri-tab">'+linha('Arquivo',esc(i.nome))+linha('What it is',esc(i.rotulo)+(i.resumo?' · '+esc(i.resumo):''))+linha('Author',esc(i.autor||(i.nam&&i.nam.autor)||'not given'))
-    +linha('License',esc(i.licencaTexto||'not given: check before sharing'))+linha('Fonte',i.fonte?esc(i.fonte):'file from your computer')+linha('Bloco',b?esc(b.nome):'')+linha('Goes to',esc(p.onde))+'</table>';
+    +linha('License',esc(i.licencaTexto||'not given: check before sharing'))+linha('Fonte',i.fonte?esc(i.fonte):'file from your computer')+(p.kind==='prst'||p.kind==='pacote'||p.kind==='hlx'?'':linha('Bloco',b?esc(b.nome):''))+linha('Goes to',esc(p.onde))+'</table>';
   if((p.kind==='nam'||p.kind==='ir')&&lig){ const sl=x.slots(p.kind)||[]; if(sl.length) h+='<div class="row"><label>Slot <select id="csl">'+sl.map((n,s)=>'<option value="'+s+'" '+(s===p.slot?'selected':'')+'>'+(p.kind==='nam'?'NAM ':'IR ')+(s+1)+' · '+esc(n||'vazio')+'</option>').join('')+'</select></label></div>'; }
   if(p.substitui) h+='<p class="warn">Substitui “'+esc(p.substitui)+'”. Other presets that use this slot also change sound.</p>';
   for(const a of p.avisos) h+='<p class="warn">'+esc(a)+'</p>'; if(p.erro) h+='<p class="err">'+esc(p.erro.charAt(0).toUpperCase()+p.erro.slice(1))+'.</p>'+proximo(i);
+  if(p.ok&&p.kind==='hlx'&&i.conv) h+=relHlx(i.conv);
   if(!lig&&p.ok) h+='<p class="warn">Connect the pedal to save.</p>';
-  h+='<div class="row">'+(p.ok?'<button id="cpo" class="pri" '+(lig&&(p.slot!==null||p.kind==='prst'||p.kind==='pacote'||p.kind==='efeito')?'':'disabled')+'>Put on the pedal</button>':'')+'</div>'; return h; }
+  h+='<div class="row">'+(p.ok?'<button id="cpo" class="pri" '+(lig&&(p.slot!==null||p.kind==='prst'||p.kind==='pacote'||p.kind==='efeito'||p.kind==='hlx')?'':'disabled')+'>Put on the pedal</button>':'')+(p.ok&&p.kind==='hlx'?'<button data-modo2="descr">Describe it to the AI</button>':'')+'</div>'; return h; }
+/* Helix: o que virou o que. status: igual, aproximado, fora, extra (posto pelo programa). */
+const EST={igual:'Same gear',aproximado:'Similar',fora:'Left out',extra:'Added'};
+function relHlx(r){ const c=r.contagem, s=r.snapshots;
+  let h='<h4>How the preset turned out</h4><p class="mut">'+['igual','aproximado','fora'].map(k=>esc(EST[k])+': '+c[k]).join(' · ')+'</p><table class="cri-tab cri-hlx">'
+   +r.relatorio.map(z=>'<tr><th>'+esc(z.nome||'—')+(z.real?'<br><small>'+esc(z.real)+'</small>':'')+'</th><td>'+esc(z.vira||'—')+(z.vira&&!z.ligado?' <small>(off)</small>':'')+'</td><td><b>'+esc(EST[z.status]||'')+'</b>'+(z.motivo&&z.codigo!=='mesmo'&&z.codigo!=='parecido'?'<br><small>'+esc(z.motivo)+'</small>':'')+'</td></tr>').join('')+'</table>';
+  if(s.total) h+='<p class="warn">Snapshots in the file: '+s.total+'. The pedal only gets the current state of the blocks; snapshots are not converted.</p>';
+  if(r.controles) h+='<p class="warn">The Helix expression pedal and footswitches are not converted.</p>';
+  return h; }
+/** Um .hlx e convertido ao abrir: o que nao converte fica so com a explicacao e a IA. */
+function prepara(i){ if(i.destino!=='hlx'||i.conv) return i; try{ if(!window.HELIX||!x.cat) throw Error('this program doesn\'t convert Helix presets yet'); i.conv=window.HELIX.converte(i.dados,x.cat,{modelo:x.modelo,C:window.GPCORE}); }
+  catch(e){ i.destino=null; i.erro=String(e&&e.message||e); } return i; }
 /** Proximo passo para o que ainda nao entra direto. */
 function proximo(i){ if(i.tipo==='aidax') return '<div class="row"><button data-modo2="nome">Look for it as NAM</button><button data-modo2="descr">Recreate with the AI</button></div>';
-  if(i.tipo==='hlx') return '<p class="mut">Helix preset conversion comes in the next stage. For now, build the tone with the AI by describing the preset.</p><div class="row"><button data-modo2="descr">Describe it to the AI</button></div>';
+  if(i.tipo==='hlx') return '<p class="mut">You can still build the tone with the AI by describing the preset.</p><div class="row"><button data-modo2="descr">Describe it to the AI</button></div>';
   if(i.tipo==='audio') return '<p class="mut">For a capture: record the NAM training signal through your gear and train it on the TONE3000 site. Then open the .nam here.</p><div class="row"><button id="cpm">Build a similar tone with the AI</button></div>';
   if(i.tipo==='nam') return '<div class="row"><button data-modo2="nome">Look for the A2 version</button></div>'; return ''; }
 function passoFeito(){ const f=M.feito; return '<h3>Done</h3><p>'+f.texto+'</p>'+(f.k?'<p class="mut">To match the volume of the other presets, use <b>Equal volume</b>. To keep it in the preset, click <b>Save</b>.</p>':'')+'<div class="row">'+(f.desfaz?'<button id="cdz">Undo</button>':'')+'<button id="cnv" class="pri">Create another</button></div>'; }
@@ -68,7 +80,7 @@ const vai=f=>Promise.resolve().then(f).catch(e=>{ M.ocup=''; x.toast('Error: '+e
 /* Um NAM ou IR so entra no bloco dele: se a pessoa tinha escolhido outro bloco, o arquivo decide (um IR vai para a caixa). */
 const blocoDo=i=>{ if(!M.bl||((i.destino==='nam'||i.destino==='ir')&&i.blocos.length&&!i.blocos.includes(M.bl))) M.bl=i.blocos[0]||'amp'; };
 async function ocupado(t,f){ M.ocup=t; tela(); try{ return await f(); } finally{ M.ocup=''; } }
-async function abreBytes(nome,u,meta){ const i=await K.identifica(nome,u,{unzip:window.PACOTE&&window.PACOTE.unzip,namPick:window.IMP&&window.IMP.namPick}); Object.assign(i,meta||{}); i.dados=u;
+async function abreBytes(nome,u,meta){ const i=await K.identifica(nome,u,{unzip:window.PACOTE&&window.PACOTE.unzip,namPick:window.IMP&&window.IMP.namPick}); Object.assign(i,meta||{}); i.dados=u; prepara(i);
   if(i.tipo==='zip'&&i.itens&&!i.erro){ M.zip=i; M.passo='zip'; return tela(); } M.item=i; M.slot=null; blocoDo(i); M.passo='conferir'; if((i.destino==='nam'||i.destino==='ir')&&x.ligada()) await x.lerLista(i.destino); reabre(); }
 const abreArquivo=async f=>{ if(f) await abreBytes(f.name,new Uint8Array(await f.arrayBuffer())); };
 async function escolheTom(t){ const a=await acesso(); if(!a) return entra(); M.tom=t; M.mods=await ocupado('Reading the captures of “'+t.titulo+'”…',()=>T.modelos(fx,a,t.id,B().formato)); tela(); }
@@ -78,6 +90,7 @@ async function coloca(){ const i=M.item, p=plano(); if(!p.ok) return; const b=K.
     if(ant){ velho=x.cofre?await x.cofre.le(p.kind,s,ant):null; if(!await x.ask('Replace '+KD.lab(s),'<p>“'+esc(ant)+'” will be replaced. Other presets that use this slot also change.</p><p>'+(velho?'The app keeps a copy of it: <b>Undo</b> brings it back.':'The app has no copy of it. To go back, you will need the original file.')+'</p>','Replace','bad')) return; }
     const nm=await KD.put(s,arq); if(!nm) return reabre(); const fam=b?b.f[0]:p.kind==='ir'?5:3; await x.usa(p.kind,s,fam).catch(()=>{});
     M.feito={k:p.kind,texto:'“'+esc(nm)+'” is in '+esc(KD.lab(s))+' and in the open preset, in the block '+esc(FAMN[p.kind==='ir'?5:fam])+'.',desfaz:{k:p.kind,s,nm,velho,ant}}; M.passo='feito'; return reabre(); }
+  if(p.kind==='hlx'){ fecha(null); return x.abrePrst(new File([i.conv.prst],(i.conv.nome||'Helix').replace(/[^\w -]/g,'_')+'.prst')); }
   if(p.kind==='prst'||p.kind==='pacote'){ const f=p.kind==='pacote'&&!/\.zip$/i.test(arq.name)?new File([i.dados],arq.name+'.zip'):arq; fecha(null); return x.abrePrst(f); }
   if(p.kind==='efeito'){ let u=i.dados, mt=b&&b.motor||'livre'; if(u[0]!==0x46||u[1]!==0x58||u[2]!==0x4c){ const v=window.VFX.abre(new TextDecoder().decode(u),x.modelo==='lt'?'gp200lt':'gp200'); u=v.bytes; mt=({delay:'eco',reverb:'sala',drive:'pedal'})[v.bloco]||mt; }
     fecha(null); return x.efeito.instala(window.EFEITO.ler(u).nome,u,mt); } }
@@ -97,7 +110,7 @@ function liga(){ const on=(s,f)=>{ const e=q(s); if(e) e.onclick=()=>vai(f); };
   on('#cbb',async()=>{ if(!M.txt.trim()) return x.toast('Write what to search for.',true); const a=await acesso(); if(!a) return entra(); M.mods=M.tom=null; M.res=await ocupado('Searching TONE3000…',()=>T.busca(fx,a,{texto:M.txt,bl:M.bl})); tela(); });
   el.querySelectorAll('[data-tom]').forEach(b=>b.onclick=()=>vai(()=>escolheTom(M.res.lista[b.dataset.tom]))); el.querySelectorAll('[data-ver]').forEach(b=>b.onclick=()=>vai(()=>abreSite(M.res.lista[b.dataset.ver].url)));
   el.querySelectorAll('[data-mod]').forEach(b=>b.onclick=()=>vai(()=>baixaMod(M.mods[b.dataset.mod])));
-  el.querySelectorAll('[data-zi]').forEach(b=>b.onclick=()=>vai(async()=>{ const i=M.zip.itens[b.dataset.zi]; M.item=i; M.slot=null; blocoDo(i); M.passo='conferir'; if((i.destino==='nam'||i.destino==='ir')&&x.ligada()) await x.lerLista(i.destino); reabre(); }));
+  el.querySelectorAll('[data-zi]').forEach(b=>b.onclick=()=>vai(async()=>{ const i=prepara(M.zip.itens[b.dataset.zi]); M.item=i; M.slot=null; blocoDo(i); M.passo='conferir'; if((i.destino==='nam'||i.destino==='ir')&&x.ligada()) await x.lerLista(i.destino); reabre(); }));
   on('#cbi',()=>{ const b=B(), t=(M.txt||'').trim(); if(!t) return x.toast('Write what you want.',true); fecha(null); return x.efeito.abrir((M.modo==='nome'?'Recreate with a generic name the sound of this pedal ('+b.nome+'): ':b.nome+': ')+t); });
   on('#cbt',()=>{ const t=(M.txt||'').trim(); if(!t) return x.toast('Write what you want.',true); fecha(null); return x.timbre.abrir(t); });
   on('#cpm',()=>{ fecha(null); return x.timbre.abrir(''); });
