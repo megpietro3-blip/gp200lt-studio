@@ -545,7 +545,7 @@
     // 2a. every start, coarse nodes, a few iterations
     const budgetB = ev + Math.round((maxEval - ev) * 0.38), resB = [];
     for (let i = 0; i < starts.length; i++)
-      resB.push(await lm(starts[i].p, coarse, 6, ev + Math.floor((budgetB - ev) / (starts.length - i)), 'Levenberg-Marquardt, partida ' + (i + 1) + '/' + starts.length));
+      resB.push(await lm(starts[i].p, coarse, 6, ev + Math.floor((budgetB - ev) / (starts.length - i)), 'Levenberg-Marquardt, start ' + (i + 1) + '/' + starts.length));
     resB.sort((a, b) => a.f - b.f);
     // 2b. the two best basins re-expressed on the fine (1/3-octave) node grid, a few iterations each, then the winner to convergence
     let resC = [];

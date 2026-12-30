@@ -1009,13 +1009,13 @@
     r.offB = dv.getUint32(0x80, true); r.lenB = dv.getUint32(0x84, true);
     r.b12 = b[0x12]; r.b13 = b[0x13];
     if (r.b12 !== 0 || r.b13 !== 0) r.errors.push('bytes +0x12/+0x13 must be 0 (otherwise the slot goes silent)');
-    if (r.lenA < 1) r.errors.push('lenA = 0 (slot ficaria mudo)');
-    if (r.lenA > SNAP_MAX_TAPS) r.errors.push('lenA > 1024: would overflow the module RAM - BLOCKED');
-    if (r.lenB < 1) r.errors.push('lenB = 0 (slot ficaria mudo)');
-    if (r.lenB > SNAP_MAX_TAPS) r.errors.push('lenB > 1024 (o firmware cortaria; nao enviado)');
+    if (r.lenA < 1) r.errors.push('lenA = 0 (the slot would go silent)');
+    if (r.lenA > SNAP_MAX_TAPS) r.errors.push('lenA > 1024: would overflow the module RAM (BLOCKED)');
+    if (r.lenB < 1) r.errors.push('lenB = 0 (the slot would go silent)');
+    if (r.lenB > SNAP_MAX_TAPS) r.errors.push('lenB > 1024 (the firmware would cut it; not sent)');
     if (r.offA + r.lenA > SNAP_MAX_FLOATS) r.errors.push('FIR A goes past the end of the blob');
     if (r.offB + Math.min(r.lenB, SNAP_MAX_TAPS) > SNAP_MAX_FLOATS) r.errors.push('FIR B goes past the end of the blob');
-    for (const v of r.pre.concat(r.post, r.nl)) if (!Number.isFinite(v)) { r.errors.push('coeficiente nao finito (NaN/Inf)'); break; }
+    for (const v of r.pre.concat(r.post, r.nl)) if (!Number.isFinite(v)) { r.errors.push('non-finite coefficient (NaN/Inf)'); break; }
     if (!r.errors.length) {
       const taps = (off, n) => { for (let i = 0; i < n; i++) if (!Number.isFinite(dv.getFloat32(SNAP_DATA_OFF + 4 * (off + i), true))) return false; return true; };
       if (!taps(r.offA, r.lenA) || !taps(r.offB, r.lenB)) r.errors.push('FIR tap is not finite');
@@ -1057,7 +1057,7 @@
   // ---- NAM ao vivo (firmware ANLX NAM6) : 32 slots, IDs USB 0x40-0x5F, mesmos registros da SnapTone (0x1012/0x1013/0x1015/0x1008).
   //      O registro NAM1 tem 7552 bytes ; vai no blob de 8192 bytes completado com zeros. Nada aqui altera o caminho SnapTone (IDs 0-16).
   const NAM_SLOTS = 32, NAM_ID0 = 0x40, NAM_REC = 7552, NAM_BLOB = 0x2000;
-  function namCheckSlot(s) { if (!(s >= 0 && s < NAM_SLOTS) || Math.floor(s) !== s) throw new UsbError('slot', 'slot NAM deve ser 0-31'); return NAM_ID0 + s; }
+  function namCheckSlot(s) { if (!(s >= 0 && s < NAM_SLOTS) || Math.floor(s) !== s) throw new UsbError('slot', 'the NAM slot must be 0-31'); return NAM_ID0 + s; }
   function namLabel(name) {
     const s = String(name || '').replace(/\s+$/, '');
     if (!/^[A-Za-z0-9 _-]{1,15}$/.test(s) || !s.trim()) throw new UsbError('name', 'NAM name: 1 to 15 letters, numbers, space, - or _');
@@ -1066,7 +1066,7 @@
   /** Registro 0x1013 de um NAM ; rec = saida de REXXELNamModels.create(slot, modelo, nome). */
   function buildNamRecord(slot, name, rec, extra) {
     const id = namCheckSlot(slot), lb = namLabel(name);
-    if (!rec || rec.length !== NAM_REC) throw new UsbError('blob', 'registro NAM deve ter 7552 bytes');
+    if (!rec || rec.length !== NAM_REC) throw new UsbError('blob', 'the NAM record must be 7552 bytes');
     const d = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
     if (d.getUint32(0, true) !== 0x314D414E || d.getUint32(12, true) !== 0x41324C31 || d.getUint32(4, true) !== slot) throw new UsbError('blob', 'invalid NAM1 record or from another slot');
     const v = new Uint8Array(24 + NAM_BLOB), dv = new DataView(v.buffer);

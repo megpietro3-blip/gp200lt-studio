@@ -8,23 +8,23 @@ const PRE=0, WAH=1, DST=2, AMP=3, NR=4, CAB=5, EQ=6, MOD=7, DLY=8, RVB=9, VOL=10
 /* Blocos que a pessoa pode pedir. f: blocos da pedaleira onde o som entra (o primeiro e o normal). rotas: nam (captura), ir (caixa), vfx (efeito proprio),
    preset (blocos de fabrica, pela IA de timbres). gears/formato: filtro do TONE3000. motor: grupo de lugares para um efeito proprio (instala.js). */
 const BLOCOS=[
- {id:'amp',nome:'Amplificador',dica:'The heart of the tone: clean, crunch or distorted.',f:[AMP],rotas:['nam','preset'],gears:'amp_amp-cab',formato:'nam'},
- {id:'cab',nome:'Caixa / IR',dica:'The cab and the mic, in a response file (IR).',f:[CAB],rotas:['ir'],gears:'cab',formato:'ir'},
+ {id:'amp',nome:'Amplifier',dica:'The heart of the tone: clean, crunch or distorted.',f:[AMP],rotas:['nam','preset'],gears:'amp_amp-cab',formato:'nam'},
+ {id:'cab',nome:'Cab / IR',dica:'The cab and the mic, in a response file (IR).',f:[CAB],rotas:['ir'],gears:'cab',formato:'ir'},
  {id:'dist',nome:'Distortion',dica:'Distortion pedal, from rock to metal.',f:[DST],rotas:['nam','vfx','preset'],gears:'pedal',formato:'nam',motor:'pedal'},
  {id:'drive',nome:'Drive / overdrive',dica:'Light saturation, from transparent to crunch.',f:[DST,PRE],rotas:['nam','vfx','preset'],gears:'pedal',formato:'nam',motor:'pedal'},
  {id:'fuzz',nome:'Fuzz',dica:'Transistor saturation, full and rough.',f:[DST],rotas:['nam','vfx','preset'],gears:'pedal',formato:'nam',motor:'pedal'},
  {id:'boost',nome:'Boost',dica:'More volume or more gain at the input.',f:[PRE,DST],rotas:['nam','vfx','preset'],gears:'pedal',formato:'nam',motor:'pedal'},
  {id:'comp',nome:'Compressor',dica:'Evens out the notes and adds sustain.',f:[PRE],rotas:['vfx','preset'],motor:'livre'},
- {id:'eq',nome:'Equalizador',dica:'Cuts or boosts frequency bands.',f:[EQ],rotas:['vfx','preset'],motor:'grave'},
+ {id:'eq',nome:'Equalizer',dica:'Cuts or boosts frequency bands.',f:[EQ],rotas:['vfx','preset'],motor:'grave'},
  {id:'gate',nome:'Noise gate',dica:'Cuts the hiss when you stop playing.',f:[NR],rotas:['vfx','preset'],motor:'livre'},
  {id:'wah',nome:'Wah',dica:'Filter that opens and closes, on the expression pedal.',f:[WAH],rotas:['vfx','preset'],motor:'livre'},
  {id:'mod',nome:'Modulation',dica:'Chorus, flanger, phaser, tremolo, vibrato.',f:[MOD],rotas:['vfx','preset'],motor:'livre'},
  {id:'delay',nome:'Delay',dica:'Echo: digital, analog, tape.',f:[DLY],rotas:['vfx','preset'],motor:'eco'},
- {id:'reverb',nome:'Reverb',dica:'Sala, placa, mola, ambiente.',f:[RVB],rotas:['vfx','preset'],motor:'sala'},
- {id:'pitch',nome:'Pitch / oitavador',dica:'Octave, harmony or lower tuning.',f:[MOD,PRE],rotas:['vfx','preset'],motor:'livre'},
- {id:'synth',nome:'Synth / filtro',dica:'Envelope filter and synth sounds.',f:[MOD,WAH],rotas:['vfx','preset'],motor:'livre'},
- {id:'vol',nome:'Volume / utilidade',dica:'Volume, pan, split and other utilities.',f:[VOL],rotas:['vfx','preset'],motor:'livre'},
- {id:'combo',nome:'Pedal combinado',dica:'More than one stage together: amp + cab, drive + gate + EQ, wah + fuzz.',f:[AMP,DST,PRE],rotas:['nam','preset','vfx'],gears:'amp-cab_pedal',formato:'nam',motor:'pedal'}];
+ {id:'reverb',nome:'Reverb',dica:'Room, plate, spring, ambience.',f:[RVB],rotas:['vfx','preset'],motor:'sala'},
+ {id:'pitch',nome:'Pitch / octaver',dica:'Octave, harmony or lower tuning.',f:[MOD,PRE],rotas:['vfx','preset'],motor:'livre'},
+ {id:'synth',nome:'Synth / filter',dica:'Envelope filter and synth sounds.',f:[MOD,WAH],rotas:['vfx','preset'],motor:'livre'},
+ {id:'vol',nome:'Volume / utility',dica:'Volume, pan, split and other utilities.',f:[VOL],rotas:['vfx','preset'],motor:'livre'},
+ {id:'combo',nome:'Combo pedal',dica:'More than one stage together: amp + cab, drive + gate + EQ, wah + fuzz.',f:[AMP,DST,PRE],rotas:['nam','preset','vfx'],gears:'amp-cab_pedal',formato:'nam',motor:'pedal'}];
 const bloco=id=>BLOCOS.find(b=>b.id===id)||null;
 
 // ---- leitura de arquivo pelo conteudo
@@ -50,14 +50,14 @@ function hlxResumo(j){ const t=j.data.tone, blocos=[]; for(const d of ['dsp0','d
 /* modelo: 'lt' ou 'gp200'. unzip: async (bytes) -> {nome:bytes} (PACOTE.unzip). Devolve {tipo,rotulo,resumo,destino,blocos,avisos,erro,itens}.
    destino: o que o programa ja sabe gravar (nam, ir, prst, pacote, efeito, hlx = convertido pelo helix.js); null = so explica. */
 async function identifica(nome,u,o){ o=o||{}; nome=String(nome||''); const r=(tipo,rotulo,x)=>Object.assign({tipo,rotulo,nome,tamanho:u.length,resumo:'',destino:null,blocos:[],avisos:[],erro:null},x||{});
-  if(!u||!u.length) return r('vazio','Arquivo vazio',{erro:'the file is empty'});
-  if(u.length>64e6) return r('grande','Arquivo grande demais',{erro:'the file is over 64 MB; nothing the pedal uses is that big'});
+  if(!u||!u.length) return r('vazio','Empty file',{erro:'the file is empty'});
+  if(u.length>64e6) return r('grande','File too big',{erro:'the file is over 64 MB; nothing the pedal uses is that big'});
   if(u[0]===0x50&&u[1]===0x4B&&u[2]===3&&u[3]===4){ let Z=null; try{ Z=o.unzip?await o.unzip(u):null; }catch(e){ return r('zip','ZIP',{erro:e.message}); }
     if(!Z) return r('zip','ZIP',{erro:'I could not open the .zip here'});
     if(Z['pacote.json']&&Z['preset.prst']) return r('pacote','Complete preset',{destino:'pacote',resumo:'Preset with the scenes and the NAMs, IRs and effects it uses.'});
     const itens=[]; for(const [n,d] of Object.entries(Z).slice(0,40)){ if(/(^|\/)\.|__MACOSX/.test(n)) continue; const i=await identifica(n.split('/').pop(),d,{...o,unzip:null}); i.caminho=n; i.dados=d; itens.push(i); }
     const ok=itens.filter(i=>i.destino), fora=itens.length-ok.length; return r('zip','ZIP file',{itens,resumo:'Files: '+itens.length+'. Going to the pedal: '+ok.length+(fora?'. Left out: '+fora:'')+'.',erro:itens.length?null:'the .zip is empty'}); }
-  const w=wavInfo(u); if(w){ const desc=w.rate+' Hz · '+(w.fmt===3?'float':w.bits+' bits')+' · '+(w.ch===1?'mono':w.ch===2?'stereo':w.ch+' canais')+' · '+(w.ms>=1000?(w.ms/1000).toFixed(1).replace('.','.')+' s':ms(w.ms)+' ms');
+  const w=wavInfo(u); if(w){ const desc=w.rate+' Hz · '+(w.fmt===3?'float':w.bits+' bits')+' · '+(w.ch===1?'mono':w.ch===2?'stereo':w.ch+' channels')+' · '+(w.ms>=1000?(w.ms/1000).toFixed(1).replace('.','.')+' s':ms(w.ms)+' ms');
     if(w.ms<=1500) return r('ir','IR (cab response)',{destino:'ir',blocos:['cab'],resumo:desc,wav:w,avisos:[w.ms>23.3?'The pedal uses only the first 23 ms. The rest of the file is left out.':'',w.rate!==44100?'It is converted to 44.1 kHz when saved.':'',w.ch===2?'Stereo: the pedal uses only the left channel.':''].filter(Boolean)});
     return r('audio','Audio',{resumo:desc,wav:w,blocos:['amp','drive','dist'],avisos:['Audio does not go straight into the pedal. With a dry and processed pair you can train a NAM capture; with a song, the tone AI builds a similar preset.']}); }
   if(u.length===1224&&txt4(u,0)==='TSRP') return r('prst','Preset .prst',{destino:'prst',resumo:'Preset exported by the Valeton app or by this one.'});
@@ -65,16 +65,16 @@ async function identifica(nome,u,o){ o=o||{}; nome=String(nome||''); const r=(ti
   let j=null; const ini=u.subarray(0,64).findIndex(c=>c>32&&c!==0xEF&&c!==0xBB&&c!==0xBF);
   if(ini>=0&&(u[ini]===0x7B||u[ini]===0x5B)&&u.length<=40e6){ try{ j=JSON.parse(dec.decode(u)); }catch(e){ j=null; } }
   if(j&&typeof j==='object'){
-    if(j.format==='vfx') return r('efeito','Efeito .vfx (ToneFX)',{destino:'efeito',blocos:['delay','reverb','dist','mod'],resumo:'Open ToneFX VFX format.'});
+    if(j.format==='vfx') return r('efeito','.vfx effect (ToneFX)',{destino:'efeito',blocos:['delay','reverb','dist','mod'],resumo:'Open ToneFX VFX format.'});
     if(typeof j.architecture==='string'){ const n=namInfo(j), bl=sugereNam(n.gear); const res=[n.nome,n.autor?'by '+n.autor:'',n.gear?'type '+n.gear:'',n.loud!==null?'volume '+n.loud.toFixed(1).replace('.','.')+' dB':''].filter(Boolean).join(' · ');
       // o importador do programa tem a palavra final (confere camadas e canais, e acha a Lite dentro de um arquivo A2): o que ele recusa nao aparece como pronto
-      if(o.namPick){ let msg=null; try{ o.namPick(dec.decode(u),nome); }catch(e){ msg=String(e&&e.message||e); } n.lite=!msg; if(msg) return r('nam','Captura NAM',{blocos:bl,nam:n,resumo:res,erro:msg}); }
-      if(!n.lite) return r('nam','Captura NAM',{blocos:bl,nam:n,resumo:res,erro:n.sr&&n.sr!==48000?'this capture was made at '+n.sr+' Hz; the pedal only runs 48 kHz captures':'this capture is not A2 Lite (the pedal only runs 48 kHz A2 Lite). Look for its A2 version, which includes the Lite one'});
-      return r('nam','Captura NAM A2 Lite',{destino:'nam',blocos:bl,nam:n,resumo:res,avisos:n.comCab?['This capture already includes the cab. Turn the CAB block off, or the sound gets two cabs.']:[]}); }
+      if(o.namPick){ let msg=null; try{ o.namPick(dec.decode(u),nome); }catch(e){ msg=String(e&&e.message||e); } n.lite=!msg; if(msg) return r('nam','NAM capture',{blocos:bl,nam:n,resumo:res,erro:msg}); }
+      if(!n.lite) return r('nam','NAM capture',{blocos:bl,nam:n,resumo:res,erro:n.sr&&n.sr!==48000?'this capture was made at '+n.sr+' Hz; the pedal only runs 48 kHz captures':'this capture is not A2 Lite (the pedal only runs 48 kHz A2 Lite). Look for its A2 version, which includes the Lite one'});
+      return r('nam','NAM A2 Lite capture',{destino:'nam',blocos:bl,nam:n,resumo:res,avisos:n.comCab?['This capture already includes the cab. Turn the CAB block off, or the sound gets two cabs.']:[]}); }
     if(ehHlx(j)){ const h=hlxResumo(j); return r('hlx','Helix preset (.hlx)',{hlx:h,destino:h.blocos.length?'hlx':null,resumo:(h.nome?'“'+h.nome+'” · ':'')+h.blocos.length+' blocos'+(h.snaps?' · '+h.snaps+' snapshots':''),avisos:['The app reads the Helix chain and builds the closest preset with the pedal\'s own blocks.']}); }
-    if(ehAida(j)){ const m=j.model_data; return r('aidax','Modelo AIDA-X',{resumo:[typeof m.model==='string'?m.model:'',m.hidden_size?m.hidden_size+' unidades':'',m.sample_rate?m.sample_rate+' Hz':''].filter(Boolean).join(' · '),blocos:['amp','drive'],avisos:['An AIDA-X model does not run on the GP-200. You can look for the same gear as a NAM on TONE3000, or recreate the sound with a capture or a custom effect.']}); }
-    return r('json','Arquivo JSON',{erro:'I did not recognize this JSON: it is not NAM, .vfx, Helix or AIDA-X'}); }
-  return r('desconhecido','Arquivo desconhecido',{erro:'I did not recognize this file'+(/\.\w+$/.test(nome)?' ('+nome.split('.').pop()+')':'')+'. The pedal uses .nam (A2 Lite), .wav (IR), .prst, full preset (.zip), .fxlab and .vfx'}); }
+    if(ehAida(j)){ const m=j.model_data; return r('aidax','AIDA-X model',{resumo:[typeof m.model==='string'?m.model:'',m.hidden_size?m.hidden_size+' units':'',m.sample_rate?m.sample_rate+' Hz':''].filter(Boolean).join(' · '),blocos:['amp','drive'],avisos:['An AIDA-X model does not run on the GP-200. You can look for the same gear as a NAM on TONE3000, or recreate the sound with a capture or a custom effect.']}); }
+    return r('json','JSON file',{erro:'I did not recognize this JSON: it is not NAM, .vfx, Helix or AIDA-X'}); }
+  return r('desconhecido','Unknown file',{erro:'I did not recognize this file'+(/\.\w+$/.test(nome)?' ('+nome.split('.').pop()+')':'')+'. The pedal uses .nam (A2 Lite), .wav (IR), .prst, full preset (.zip), .fxlab and .vfx'}); }
 
 // ---- TONE3000 (https://www.tone3000.com/api). O login acontece no navegador do sistema; o programa nunca ve a senha.
 const T3K_SITE='https://www.tone3000.com', T3K_API=T3K_SITE+'/api/v1';
@@ -103,7 +103,7 @@ async function detalhe(fx,acesso,id){ const r=await fx(T3K_API+'/tones/'+encodeU
 async function modelos(fx,acesso,id,formato){ const r=await fx(T3K_API+'/models?tone_id='+encodeURIComponent(id)+'&page_size=100',{headers:{Authorization:'Bearer '+acesso}}); if(!r.ok) throw await erroT3K(r); const j=await r.json();
   return (Array.isArray(j.data)?j.data:[]).filter(m=>m&&typeof m.model_url==='string'&&/^https:\/\//.test(m.model_url)).map(m=>({id:m.id,nome:String(m.name||'').slice(0,80),tamanho:m.size||'',arq:String(m.architecture_version||''),url:m.model_url,
     serve:formato==='ir'?m.architecture_version===null||m.architecture_version===undefined:String(m.architecture_version)==='2'&&/lite/i.test(String(m.size||''))})); }
-async function baixa(fx,acesso,m){ const r=await fx(m.url,{headers:{Authorization:'Bearer '+acesso}}); if(!r.ok) throw await erroT3K(r,'o download falhou'); const u=new Uint8Array(await r.arrayBuffer()); if(u.length>64e6) throw Error('the file is too big');
+async function baixa(fx,acesso,m){ const r=await fx(m.url,{headers:{Authorization:'Bearer '+acesso}}); if(!r.ok) throw await erroT3K(r,'the download failed'); const u=new Uint8Array(await r.arrayBuffer()); if(u.length>64e6) throw Error('the file is too big');
   const n=(decodeURIComponent(m.url.split('?')[0].split('/').pop()||'')||m.nome||'captura').replace(/[^\w .()-]/g,'_').slice(-80); return {nome:n,dados:u}; }
 /** Numero do tom num link do TONE3000 (https://www.tone3000.com/tones/nome-123). Qualquer outro endereco: null. */
 function linkTom(s){ let u; try{ u=new URL(String(s||'').trim()); }catch(e){ return null; } if(u.protocol!=='https:'||!/^(www\.)?tone3000\.com$/.test(u.hostname)) return null; const m=u.pathname.match(/^\/tones\/(?:[\w-]*?-)?(\d+)\/?$/); return m?m[1]:null; }
@@ -118,7 +118,7 @@ function confere(item,ctx){ ctx=ctx||{}; const b=bloco(ctx.bloco)||bloco(item.bl
   if(item.erro) return out({erro:item.erro});
   if(item.destino==='nam'||item.destino==='ir'){ const k=item.destino, L=(ctx.slots&&ctx.slots[k])||[], n=k==='nam'?32:20, livre=L.length?L.findIndex(vazio):-1, slot=Number.isInteger(ctx.slot)?ctx.slot:livre>=0?livre:null;
     if(b&&k==='ir'&&b.id!=='cab') av.push('An IR goes in the cab block (CAB), not in '+b.nome+'.');
-    if(b&&k==='nam'&&!b.rotas.includes('nam')) av.push('A NAM capture does not fit '+b.nome+'. It goes to the block '+(item.blocos&&bloco(item.blocos[0])?bloco(item.blocos[0]).nome:'amplificador')+'.');
+    if(b&&k==='nam'&&!b.rotas.includes('nam')) av.push('A NAM capture does not fit '+b.nome+'. It goes to the block '+(item.blocos&&bloco(item.blocos[0])?bloco(item.blocos[0]).nome:'amp')+'.');
     if(k==='nam'&&ctx.namNoPreset) av.push('Only 1 NAM fits per preset. If the open preset already uses one, this one replaces it.');
     if(slot===null&&!L.length) av.push('Read the pedal slots to choose where to save.');
     if(slot===null&&L.length) av.push('All '+n+' slots are taken: choose which one to replace.');
