@@ -1,1 +1,1 @@
-2.27 2 lt-win-2.27.zip 8197680b8e41ba39534a1dd5c5e03bb0299ee02a042ed78cfeda6aa91fdceedd
+2.28 2 lt-win-2.28.zip dd2cfb90082f7cdd4a5dd84aa2b4e2c27dec74de194394936f9d05a28bf54e0c
