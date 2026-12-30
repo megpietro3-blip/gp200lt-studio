@@ -1,6 +1,6 @@
 /* timbre.js - transforma um pedido em portugues ("metal pesado e definido") num preset. Sem DOM. Igual nos dois programas.
    A IA so sugere: nomes e valores sao conferidos aqui contra o catalogo da pedaleira, e o que nao existe nela fica de fora. */
-(function(root,f){ if(typeof module==='object'&&module.exports) module.exports=f(); else root.TIMBRE=f(); })(typeof self!=='undefined'?self:this,function(){
+(function(root,f){ if(typeof module==='object'&&module.exports) module.exports=f(require('./provedores.js')); else root.TIMBRE=f(root.PROVEDORES); })(typeof self!=='undefined'?self:this,function(PV){
 'use strict';
 const FAM=['PRE','WAH','DST','AMP','NR','CAB','EQ','MOD','DLY','RVB'], SERVIDOR='https://estudio-timbres.cantinho-rp.workers.dev/', MAXP=400;
 const norm=s=>String(s==null?'':s).toLowerCase().replace(/\+/g,'plus').replace(/[^a-z0-9]/g,'');
@@ -185,9 +185,11 @@ async function peloServidor(url,bs,pedido,antes,buscar,ms,sinal){ const r=await 
   if(r.status===429) throw erro('cota',j&&j.cota==='dia'?'today\'s free quota is over. It comes back at midnight UTC. To go on now, use your own Google key on the AI screen':'too many requests in a row. Wait a minute'); if(r.status===403) throw erro('velho','this version of the program is too old for the AI. Update the program');
   if(r.status===400||r.status===413) throw erro('ia','the AI refused this request. Write it in a shorter way'); if(!r.ok||!j||!j.texto) throw erro('ia','the AI could not answer right now. Try again',{tenta:r.status>=500}); return ler(j.texto); }
 /** Chave gratis da propria pessoa (Google AI Studio). A chave so vai para o Google. */
-async function peloGoogle(chave,bs,pedido,antes,buscar,ms,sinal){ const {sistema,esquema}=JSON.parse(bs); const r=await manda('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':chave},body:JSON.stringify({systemInstruction:{parts:[{text:sistema}]},contents:[{role:'user',parts:[{text:fala(pedido,antes)}]}],generationConfig:{responseMimeType:'application/json',responseSchema:esquema}})},buscar,ms,sinal); let j=null; try{ j=await r.json(); }catch(e){}
+async function peloGoogle(chave,bs,pedido,antes,buscar,ms,sinal,modelo){ const {sistema,esquema}=JSON.parse(bs); const r=await manda('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(/^[\w.-]{1,60}$/.test(modelo||'')?modelo:'gemini-3.8-flash')+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':chave},body:JSON.stringify({systemInstruction:{parts:[{text:sistema}]},contents:[{role:'user',parts:[{text:fala(pedido,antes)}]}],generationConfig:{responseMimeType:'application/json',responseSchema:esquema}})},buscar,ms,sinal); let j=null; try{ j=await r.json(); }catch(e){}
   if(!r.ok){ const m=JSON.stringify(j||''); if(/API_KEY|API key/i.test(m)||r.status===401||r.status===403) throw erro('chave','Google did not accept the key. Check that you copied all of it'); if(r.status===429) throw erro('cota','the free quota of your key is over for now. Try later'); throw erro('ia','the Google AI could not answer right now. Try again',{tenta:r.status>=500}); }
   const c=j&&j.candidates&&j.candidates[0], x=c&&c.content&&(c.content.parts||[]).filter(z=>!z.thought).map(z=>z.text||'').join(''); if(!x) throw erro('ia','the AI did not answer this request. Write it another way'); return ler(x); }
+/** Outra IA com a chave da propria pessoa (OpenAI, Claude, Grok, Perplexity, IA local). A chave so vai para a empresa escolhida. */
+async function pelaOutra(ia,bs,pedido,antes,buscar,ms,sinal){ const {sistema,esquema}=JSON.parse(bs); return ler(await PV.chamar({prov:ia.prov,chave:ia.chave,modelo:ia.modelo,endereco:ia.endereco,sistema,texto:fala(pedido,antes),esquema,buscar,ms,sinal})); }
 /** A resposta anterior dentro do que o servidor aceita (textos ate 400, tudo ate 4000). */
 function cabeAntes(a){ if(!a) return null; const c=(v,n)=>typeof v==='string'?v.slice(0,400):v&&typeof v==='object'&&n<6?(Array.isArray(v)?v.map(x=>c(x,n+1)):Object.fromEntries(Object.entries(v).map(([k,x])=>[k.slice(0,40),c(x,n+1)]))):v;
   let o=c(a,0); if(JSON.stringify(o).length>4000&&typeof o.explicacao==='string') o={...o,explicacao:''}; if(JSON.stringify(o).length>4000) throw erro('grande','this sound got too big to ask for changes. Start another one'); return o; }
@@ -198,11 +200,11 @@ const VOO=new Map();
 /** Conversa comum: o = {base (JSON do que a IA recebe de fixo), pedido, antes, chave, servidor, buscar, conferir, sinal, ms, pausa}.
     Uma resposta que nao serve e pedida mais uma vez, com o motivo. Uma falha passageira (rede, servidor fora) tenta de novo uma vez.
     O mesmo pedido feito duas vezes ao mesmo tempo (clique duplo, duas janelas) vai uma vez so. */
-async function conversar(o){ const F=o.buscar||((u,x)=>fetch(u,x)), sv=o.servidor===undefined?SERVIDOR:o.servidor, sinal=o.sinal; if(!limpa(o.pedido)) throw erro('vazio','type the sound you want'); if(!o.chave&&!sv) throw erro('semia','choose the AI first');
+async function conversar(o){ const F=o.buscar||((u,x)=>fetch(u,x)), sv=o.servidor===undefined?SERVIDOR:o.servidor, sinal=o.sinal; if(!limpa(o.pedido)) throw erro('vazio','type the sound you want'); if(!o.chave&&!sv&&!(o.ia&&o.ia.prov&&o.ia.prov!=='google')) throw erro('semia','choose the AI first');
   if(sinal&&sinal.aborted) throw parou(); if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false) throw erro('rede','no internet right now. Check the connection and try again');
-  const antes=cabeAntes(o.antes), k=sinal?null:(o.chave?'g'+o.chave:'s'+sv)+'\n'+o.base+'\n'+limpa(o.pedido)+'\n'+JSON.stringify(antes); if(k&&VOO.has(k)) return VOO.get(k);
+  const antes=cabeAntes(o.antes), k=sinal?null:(o.ia&&o.ia.prov&&o.ia.prov!=='google'?'p'+o.ia.prov+(o.ia.modelo||''):o.chave?'g'+o.chave:'s'+sv)+'\n'+o.base+'\n'+limpa(o.pedido)+'\n'+JSON.stringify(antes); if(k&&VOO.has(k)) return VOO.get(k);
   const p=(async()=>{ let ult, ped=o.pedido, falhou=false;
-    for(let n=0;n<2;n++){ try{ return await o.conferir(o.chave?await peloGoogle(o.chave,o.base,ped,antes,F,o.ms,sinal):await peloServidor(sv,o.base,ped,antes,F,o.ms,sinal)); }
+    for(let n=0;n<2;n++){ try{ return await o.conferir(o.ia&&o.ia.prov&&o.ia.prov!=='google'?await pelaOutra(o.ia,o.base,ped,antes,F,o.ms,sinal):o.chave?await peloGoogle(o.chave,o.base,ped,antes,F,o.ms,sinal,o.modelo):await peloServidor(sv,o.base,ped,antes,F,o.ms,sinal)); }
       catch(e){ if(e.tenta&&!falhou){ falhou=true; ult=e; await dorme(o.pausa===undefined?1500:o.pausa,sinal); continue; } if(e.code) throw e; ult=e; ped=comNota(o.pedido,e); } }
     throw ult; })();
   if(k){ VOO.set(k,p); const fim=()=>VOO.delete(k); p.then(fim,fim); } return p; }
