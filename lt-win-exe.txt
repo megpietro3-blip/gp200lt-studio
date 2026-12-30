@@ -1,1 +1,1 @@
-2.28 2 lt-win-exe-2.28.zip f2b956d3694e444e82cc412d8b816069fc1c73224a5a2d2cddbc9be11bfa0ce0
+2.29 2 lt-win-exe-2.29.zip a3783a4cd62f987dbba8e0ea5edfd2653e83cb31a405ed3a6a6b34eeae6b5abf
