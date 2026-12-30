@@ -10,9 +10,11 @@ const M=k=>{ const m=MODELO[k]; if(!m) throw Error('unknown pedal'); return m; }
 const ler=tag=>{ const v=new Uint8Array(16); v[0]=V; v[2]=tag; return v; };
 function trocar(k,tag,cor){ const m=M(k); if(!Array.isArray(cor)||cor.length!==m.n||!cor.every(c=>Number.isInteger(c)&&c>=0&&c<=FABRICA)) throw Error('invalid color'); const v=ler(tag); v[1]=1; cor.forEach((c,i)=>{ v[4+i]=m.vai(c); }); return v; }
 /** Resposta da pedaleira; undefined se nao for a deste pedido. */
-function resposta(k,x,op,tag){ const m=M(k); if(x.length!==16||x[0]!==V||x[1]!==op||x[2]!==tag) return undefined; const cor=[...x.slice(4,4+m.n)].map(m.vem); return {st:x[3],cor:cor.every(c=>c>=0&&c<=FABRICA)?cor:null, palco:x[12]===1}; }
+function resposta(k,x,op,tag){ const m=M(k); if(x.length!==16||x[0]!==V||x[1]!==op||x[2]!==tag) return undefined; const cor=[...x.slice(4,4+m.n)].map(m.vem); return {st:x[3],cor:cor.every(c=>c>=0&&c<=FABRICA)?cor:null, palco:x[12]===1, tempo:k==='lt'&&x[9]===1}; }
 /** Liga ou desliga a tela de palco (nome do preset e cena bem grandes na tela inicial). */
 function palco(tag,liga){ const v=ler(tag); v[1]=2; v[12]=liga?1:0; return v; }
+/** So na GP-200LT, firmware 2.18: tempo global, o BPM do tap vale em todos os presets. A resposta traz o estado no 10o byte. */
+function tempo(tag,liga){ const v=ler(tag); v[1]=4; v[12]=liga?1:0; return v; }
 /** Pergunta o pico do som desde a ultima vez (firmware 2.12). A pedaleira so mede enquanto alguem pergunta. */
 const medir=tag=>{ const v=ler(tag); v[1]=3; return v; };
 /** {e, l, r}: maior valor na entrada e nas duas saidas; 1 = limite. null = este firmware nao mede; undefined = nao e a resposta deste pedido. */
@@ -25,11 +27,12 @@ function medidor({ped,$,ls,ouvindo}){ const b=$('vu'), L=[['e','Input'],['s','Ou
   bt.onclick=()=>{ liga=!liga; ls.set('vu',liga?1:0); poe({e:0,l:0,r:0}); estado(); }; ped.on('pico',poe).on('state',estado); estado();
   setInterval(()=>{ if(liga&&ouvindo()) ped.medPoll(); },100); return {estado,poe}; }
 /** O que pode sair do programa: leituras com tudo zerado, ou troca so com cores validas. */
-function pode(k,v){ const m=M(k); if(v.length!==16||v[0]!==V||v[1]>3||v[3]) return false; if(v[1]===2) return v[12]<2&&v.every((c,i)=>i<3||i===12||!c); for(let i=4;i<16;i++) if(v[1]===1&&i<4+m.n?v[i]>FABRICA:v[i]) return false; return true; }
+function pode(k,v){ const m=M(k); if(v.length!==16||v[0]!==V||v[1]>4||v[3]||(v[1]===4&&k!=='lt')) return false; if(v[1]===2||v[1]===4) return v[12]<2&&v.every((c,i)=>i<3||i===12||!c); for(let i=4;i<16;i++) if(v[1]===1&&i<4+m.n?v[i]>FABRICA:v[i]) return false; return true; }
 /** Tabela para a tela de ajustes. null = o firmware da pedaleira ainda nao tem isto. */
 function html(cor,versao){ const t='<h4>Light color of each footswitch</h4>'; if(!cor) return t+'<p class="mut">To choose the color, install our firmware '+versao+' on the pedal (button <b>Firmware</b>).</p>';
   const L=NOMES.map((n,i)=>[i,n]), op=c=>L.map(([i,n])=>'<option value="'+i+'" '+(i===c?'selected':'')+'>'+n+'</option>').join('');
   return t+'<table>'+cor.map((c,i)=>'<tr><td>Footswitch '+(i+1)+'</td><td><i style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:9px;vertical-align:-2px;border:1px solid #8a8178;background:'+(TOM[c]||'conic-gradient(#ff3b30,#ffd60a,#2fd158,#28e0e0,#3b82ff,#ff3bd4,#ff3b30)')+'"></i><select data-luz="'+i+'">'+op(c)+'</select></td></tr>').join('')+'<tr><td>All at once</td><td><select data-luz="t"><option value="" selected>Choose…</option>'+L.map(([i,n])=>'<option value="'+i+'">'+n+'</option>').join('')+'</select></td></tr></table><p class="mut">The light comes on in the chosen color when the footswitch function is on. “Dark” keeps the footswitch always unlit.</p>'; }
 const htmlPalco=(liga,versao)=>'<h4>Stage screen</h4><p class="mut">Replaces the pedal\'s home screen with the number, the preset name and the scene, very large, to read standing up on stage. It is stored on the pedal.</p>'+(liga===null?'<p class="mut">To use it, install our firmware '+versao+' on the pedal (button <b>Firmware</b>).</p>':'<div class="row"><label>Stage screen</label><select data-palco="1"><option value="0">Off</option><option value="1"'+(liga?' selected':'')+'>On</option></select></div>');
-return {TIPO,FABRICA,NOMES,medir,pico,medidor,ler,trocar,resposta,pode,html,palco,htmlPalco,quantas:k=>M(k).n};
+const htmlTempo=(liga,versao)=>'<h4>Global tempo</h4><p class="mut">When on, the BPM you set with tap, the knob or here in the app keeps going when you change presets. Synced delay follows it. When off, each preset uses the tempo saved in it. It is stored in the pedal.</p>'+(liga===null?'<p class="mut">To use it, install our firmware '+versao+' on the pedal (button <b>Firmware</b>).</p>':'<div class="row"><label>Global tempo</label><select data-tempo="1"><option value="0">Off</option><option value="1"'+(liga?' selected':'')+'>On</option></select></div>');
+return {TIPO,FABRICA,NOMES,medir,pico,medidor,ler,trocar,resposta,pode,html,palco,htmlPalco,tempo,htmlTempo,quantas:k=>M(k).n};
 });
