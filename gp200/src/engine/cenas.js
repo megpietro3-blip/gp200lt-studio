@@ -83,8 +83,10 @@ function ui(c){ const {ped,cat,C,MODS,$,esc,dlg,ask,toast,fail,free,label,vals}=
   /** Quantos pedais e knobs a cena i muda em relacao a Base. */
   const diff=i=>{ const a=cur(i), b=cur(-1); let on=0, kn=0; if(a&&b) for(let k=0;k<11;k++){ if(a.on(k)!==b.on(k)) on++; for(const q of parms(k)) if(!near(a.v(k,q.s),b.v(k,q.s))) kn++; } return [on,kn]; };
   const pl=(n,a,b)=>n+' '+(n===1?a:b), says=i=>{ const [a,b]=diff(i); return a||b?[a?pl(a,'pedal turns on or off','pedals turn on or off'):'',b?pl(b,'knob changes','knobs change'):''].filter(Boolean).join(' and '):'same as Base'; };
-  /** Se a Base tem mudancas, pede para gravar antes de sair dela. */
-  async function based(){ if(ped.inScene||!ped.baseDirty) return true; if(!await ask('Save the Base first','<p>The Base has changes that have not been saved yet. To open the scenes, the program saves preset '+esc(c.slot(ped.p.pc))+' “'+esc(ped.p.name)+'” now.</p>','Save and continue')) return false; return !!await c.save(ped.p.pc); }
+  /** Base com mudancas sem gravar antes de abrir uma cena: gravar e seguir, descartar (a pedaleira volta ao preset gravado) e seguir, ou cancelar e ficar como esta. */
+  async function based(){ if(ped.inScene||!ped.baseDirty) return true; const pc=ped.p.pc;
+    const r=await dlg({small:true,title:'Unsaved changes',html:'<p>The Base of preset '+esc(c.slot(pc))+' “'+esc(ped.p.name)+'” has changes that are not saved yet. To open the scenes, choose what to do with them.</p><p class="mut"><b>Cancel</b> leaves everything as it is, losing nothing.</p>',buttons:[['Cancel',false],['Discard and continue','fora'],['Save and continue',true,'pri']]});
+    if(!r||!ped.isLive||ped.p.pc!==pc) return false; if(r==='fora'){ await ped.select(pc); return !ped.baseDirty; } return !!await c.save(pc); }
   const guard=async f=>{ if(busy) return false; busy=true; try{ return await f(); }catch(e){ fail(e); return false; }finally{ busy=false; draw(); } };
   const go=async i=>{ if(!ped.scn||!ped.scn.have) return false; if(i===ped.scn.act) return true; if(!free()) return false; const w=open, k=w&&w.k; const ok=await based(); if(k!=null&&!open) reopen=k; if(!ok) return false; await ped.scGo(i); return true; }; let reopen=null;
   const create=n=>guard(async()=>{ if(!free()||!await based()) return; await ped.scCreate(n); toast('Scenes created, all equal to the Base. Open one and change what you like.'); });
