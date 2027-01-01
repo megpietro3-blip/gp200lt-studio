@@ -111,11 +111,20 @@ const crc32=G.crc32;
 const MBS1=0x3153424D, MBS2=0x3253424D;
 const TXT={name:[7,16],author:[9,16],note:[11,40]};
 /** So portas da GP-200 comum. A LT e a JR falam outro dialeto. */
-const ltPort=n=>/gp-?200[\s_-]*(lt|jr)/i.test(n), okPort=n=>/gp-?200/i.test(n)&&!/subdevice/i.test(n)&&!ltPort(n);
+function pairInput(out,inputs,valid){
+  const key=n=>n.toLowerCase().replace(/^midi\s*(?:in|out)\d*\s*\((.*)\)$/,'$1').replace(/\b(?:midi\s*)?(?:input|output|in|out)\b/g,'').replace(/[^a-z0-9]/g,'');
+  const list=[];
+  inputs.forEach(p=>{ if(p.state!=='disconnected'&&valid(p.name||'')) list.push(p); });
+  for(const group of [list.filter(p=>p.name===out.name),list.filter(p=>key(p.name)===key(out.name)),list]){
+    if(group.length===1) return group[0];
+    if(group.length>1) throw new PedalError('noport','Multiple matching MIDI inputs. Connect only one unit and try again.');
+  }
+}
+const ltPort=n=>/gp[ _-]?200[\s_-]*(lt|jr)/i.test(n), okPort=n=>/gp[ _-]?200/i.test(n)&&!/subdevice/i.test(n)&&!ltPort(n);
 /** Escolhe entrada e saida. Devolve {out,inp} ou lanca com a explicacao. */
 function findPorts(acc){ const L=m=>{ const r=[]; m.forEach(p=>{ if(p.state!=='disconnected') r.push(p); }); return r; }, O=L(acc.outputs), I=L(acc.inputs), o=O.filter(p=>okPort(p.name||''));
   if(!o.length){ if(O.some(p=>ltPort(p.name||''))) throw new PedalError('model','this pedal is a GP-200LT or a JR. This program is only for the regular GP-200'); throw new PedalError('noport','I could not find the GP-200. Check the USB cable and that it is switched on'); }
-  const i=I.filter(p=>okPort(p.name||'')), out=o[0], inp=i.find(p=>p.name===out.name)||i[0]; if(!inp) throw new PedalError('noport','I found the GP-200 MIDI output, but not the input. Close other MIDI programs and try again'); return {out,inp}; }
+  const i=I.filter(p=>okPort(p.name||'')), out=o[0], inp=pairInput(out,i,okPort); if(!inp) throw new PedalError('noport','I found the GP-200 MIDI output, but not the input. Close other MIDI programs and try again'); return {out,inp}; }
 
 /** Eventos: on('change'), on('state'), on('log',txt), ... */
 class Pedal{
@@ -216,7 +225,7 @@ class Pedal{
   /** Confere, parado, se algo mudou na propria pedaleira. */
   poll(){ if(!this.isLive||(this.run&&!this.med)||this.q.length||this.busy) return Promise.resolve(); return this.job('poll',async()=>{ const p=this.p, now=await this._active(); if(this.q.length||p!==this.p||!this.live) return; if(now.pc!==p.pc) return this._load(); if(sig(now,false,true)===sig(p,false,true)) return; const d=sig(now,true,true)!==sig(p,true,true); this._adopt(now); if(d){ this.dirty=true; this.emit('change'); } }).catch(()=>null); }
   /** Scenes do preset aberto: {pc, mode, bank} ou null se nao der para saber. */
-  async _scenes(){ if(!this.has('snap')) return null; const h=await this._snap(1).catch(()=>null); return h&&{pc:h.pc,mode:h.mode,bank:h.pres!==0}; }
+  async _scenes(){ if(!this.has('snap')) return null; const h=await this._snap(1); return h&&{pc:h.pc,mode:h.mode,bank:h.pres!==0}; }
   scenes(){ return this.job(null,()=>this._scenes()); }
 
   // ----- controles simples

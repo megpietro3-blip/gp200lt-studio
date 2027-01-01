@@ -18,7 +18,7 @@ const LOCK='Models, order and the A/B chain apply to every scene: click Base to 
 
 function mixin(Pedal,PedalError){ const D=Pedal.prototype, wrap=(n,f)=>{ const o=D[n]; D[n]=function(...a){ return f.call(this,(...b)=>o.apply(this,b),...a); }; };
   // "nao salvo" separado: o que mudou na Base (_bd) e o que mudou nas cenas (_sd)
-  Object.defineProperty(D,'dirty',{configurable:true,get(){ return !!(this._bd||this._sd); },set(v){ if(!v) this._bd=this._sd=false; else if(this.inScene) this._sd=true; else this._bd=true; }});
+  Object.defineProperty(D,'dirty',{configurable:true,get(){ return !!(this._bd||this._sd); },set(v){ if(!v) this._bd=this._sd=this._sceneEdited=false; else if(this.inScene) this._sd=this._sceneEdited=true; else this._bd=true; }});
   Object.defineProperty(D,'inScene',{configurable:true,get(){ return !!(this.scn&&this.scn.have&&this.scn.act>=0); }});
   Object.defineProperty(D,'baseDirty',{configurable:true,get(){ return !!this._bd; }});
   // salvar em outro slot leva as cenas junto
@@ -63,7 +63,13 @@ function mixin(Pedal,PedalError){ const D=Pedal.prototype, wrap=(n,f)=>{ const o
       if(n.have!==s.have||(s.have&&n.n&&n.n!==s.st.length)) return this._scRefresh(); if(!s.have) return;
       if(n.act!==s.act){ const b=this._bd, d=this._sd, q=await this._scLive(); if(q.pc!==p.pc) return this._load(); this.scn.act=n.act; this._adopt(q); this._bd=b; this._sd=d; this._ev=false; this.emit('cena'); this.emit('change'); }
       else if(this._scDiff&&!this._ev){ const q=await this._scLive(); if(this.q.length||s.cap||s!==this.scn||q.pc!==p.pc||!this._scDiff(q)) return; if((await this._scNow()).act!==s.act) return; this._adopt(q); this.dirty=true; this._scTouch(); this.emit('change'); }
-      else if(this._ev){ this._ev=false; this.dirty=true; this._scTouch(); this.emit('change'); } }).catch(()=>null); }
+      else if(this._ev){ this._ev=false; this.dirty=true; this._scTouch(); this.emit('change'); } }).then(()=>{ this._scAlert=false; return true; },e=>{
+        if(this.isLive&&e.code!=='gone'&&!this._scAlert){
+          this._scAlert=true;
+          this.emit('warn','Could not refresh the scene. Check the MIDI connection. '+e.message);
+        }
+        return false;
+      }); }
   });
 }
 
@@ -84,9 +90,12 @@ function ui(c){ const {ped,cat,C,MODS,$,esc,dlg,ask,toast,fail,free,label,vals}=
   const diff=i=>{ const a=cur(i), b=cur(-1); let on=0, kn=0; if(a&&b) for(let k=0;k<11;k++){ if(a.on(k)!==b.on(k)) on++; for(const q of parms(k)) if(!near(a.v(k,q.s),b.v(k,q.s))) kn++; } return [on,kn]; };
   const pl=(n,a,b)=>n+' '+(n===1?a:b), says=i=>{ const [a,b]=diff(i); return a||b?[a?pl(a,'pedal turns on or off','pedals turn on or off'):'',b?pl(b,'knob changes','knobs change'):''].filter(Boolean).join(' and '):'same as Base'; };
   /** Base com mudancas sem gravar antes de abrir uma cena: gravar e seguir, descartar (a pedaleira volta ao preset gravado) e seguir, ou cancelar e ficar como esta. */
-  async function based(){ if(ped.inScene||!ped.baseDirty) return true; const pc=ped.p.pc;
-    const r=await dlg({small:true,title:'Unsaved changes',html:'<p>The Base of preset '+esc(c.slot(pc))+' “'+esc(ped.p.name)+'” has changes that are not saved yet. To open the scenes, choose what to do with them.</p><p class="mut"><b>Cancel</b> leaves everything as it is, losing nothing.</p>',buttons:[['Cancel',false],['Discard and continue','fora'],['Save and continue',true,'pri']]});
-    if(!r||!ped.isLive||ped.p.pc!==pc) return false; if(r==='fora'){ await ped.select(pc); return !ped.baseDirty; } return !!await c.save(pc); }
+  async function based(){ if(ped.inScene?!ped._sceneEdited:!ped.baseDirty) return true; const pc=ped.p.pc, act=ped.scn&&ped.scn.act, gen=ped.gen;
+    const r=await dlg({small:true,title:'Unsaved changes',html:(ped.inScene?'<p>A cena '+NM[act]+' has changes. Discard reloads the entire preset and loses all unsaved changes.</p>':'<p>The Base of preset '+esc(c.slot(pc))+' “'+esc(ped.p.name)+'” has changes that are not saved yet. To open the scenes, choose what to do with them.</p><p class="mut"><b>Cancel</b> leaves everything as it is, losing nothing.</p>'),buttons:[['Cancel',false],['Discard and continue','fora'],['Save and continue',true,'pri']]});
+    if(!r||!ped.isLive||ped.p.pc!==pc||gen!==ped.gen||(ped.scn&&ped.scn.act)!==act) return false;
+    if(r==='fora'){ clearTimeout(ped._ct); await ped.select(pc); }
+    else if(!await c.save(pc)) return false;
+    return ped.isLive&&ped.p.pc===pc&&gen===ped.gen&&!ped.dirty; }
   const guard=async f=>{ if(busy) return false; busy=true; try{ return await f(); }catch(e){ fail(e); return false; }finally{ busy=false; draw(); } };
   const go=async i=>{ if(!ped.scn||!ped.scn.have) return false; if(i===ped.scn.act) return true; if(!free()) return false; const w=open, k=w&&w.k; const ok=await based(); if(k!=null&&!open) reopen=k; if(!ok) return false; await ped.scGo(i); return true; }; let reopen=null;
   const create=n=>guard(async()=>{ if(!free()||!await based()) return; await ped.scCreate(n); toast('Scenes created, all equal to the Base. Open one and change what you like.'); });
@@ -138,7 +147,7 @@ function ui(c){ const {ped,cat,C,MODS,$,esc,dlg,ask,toast,fail,free,label,vals}=
 
   // ---- janela: pedais x cenas, e os knobs do pedal escolhido
   function table(k0){ let k=k0!=null?k0:c.sel(); const heads=s=>[-1,...s.st.keys()], me={k}; const v=dlg({title:'Scenes: pedals and knobs',html:'<div id="sct"></div>',foco:'[data-go].on',buttons:[['Close',null],['Save to the preset','save','pri']],collect:()=>{ guard(()=>c.save(ped.p.pc)); return false; },open:bd=>{ const el=bd.querySelector('#sct');
-      const volta=()=>{ if(reopen!=null&&!open){ const r=reopen; reopen=null; table(r); } }, edit=(i,f)=>guard(async()=>{ await ped.scPoll(); if(!await go(i)) return; f(); }).then(volta);
+      const volta=()=>{ if(reopen!=null&&!open){ const r=reopen; reopen=null; table(r); } }, edit=(i,f)=>guard(async()=>{ if(await ped.scPoll()===false) return; if(!await go(i)) return; f(); }).then(volta);
       me.draw=()=>{ const s=ped.scn; if(!s||!s.have||!ped.p){ el.innerHTML='<p>This preset has no scenes.</p>'; return; } if(me.ty) return; const H=heads(s), top=el.parentNode.scrollTop, nm=k=>{ const d=ped.info(k).d; return d?label(d.f,d.i):'?'; };
         const th=H.map(i=>'<th><button data-go="'+i+'" class="'+(i===s.act?'on':'')+'" title="Listen">'+(i<0?'Base':NM[i])+'</button></th>').join(''), B=cur(-1), n=ped.scSize();
         const P=parms(k).map(q=>C.eff(q,ped.p.blocks[k].fl)), GR=grupos(), MG=GR.find(g=>g.includes(k));

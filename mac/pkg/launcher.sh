@@ -40,12 +40,15 @@ update() {
 }
 # copia para um lugar fixo: o macOS pode abrir programas baixados de uma pasta temporaria
 if ! mkdir -p "$DEST" || ! cp -f "$SRC" "$PAGE"; then say "Could not prepare the app in your Library folder."; exit 1; fi
-/usr/bin/xattr -d com.apple.quarantine "$PAGE" >/dev/null 2>&1
+
 URL="file://$(printf '%s' "$PAGE" | sed -e 's/%/%25/g' -e 's/ /%20/g' -e 's/#/%23/g' -e 's/?/%3F/g')"
 for NAME in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium"; do
   for DIR in "/Applications" "$HOME/Applications"; do
     if [ -d "$DIR/$NAME.app" ]; then
-      /usr/bin/open -na "$DIR/$NAME.app" --args "--app=$URL" "--user-data-dir=$DEST/janela" "--window-size=1750,980" --no-first-run --no-default-browser-check --disable-sync --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows && { update; exit 0; }
+      /usr/bin/open -W -na "$DIR/$NAME.app" --args "--app=$URL" "--user-data-dir=$DEST/janela" "--window-size=1750,980" --no-first-run --no-default-browser-check --disable-sync --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows &
+      window_pid=$!
+      update
+      if wait "$window_pid"; then exit 0; fi
     fi
   done
 done

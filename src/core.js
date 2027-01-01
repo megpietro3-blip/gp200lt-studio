@@ -93,7 +93,17 @@ const H0={type:0,value:new Uint8Array(4)};
 const f32=x=>[...new Uint8Array(new Float32Array([x]).buffer)];
 const T_CONF=0x16,T_PAR=5,T_SET=6,T_CHAIN=8,T_EXP=0x0C,T_CTRL=0x0F,T_QUICK=0x10,T_BYP=0x15,T_CMD=0x1008,T_WACK=0x2010;
 /** Saida MIDI da GP-200LT. A GP-200 comum e a JR falam outro dialeto: nunca escolher a porta delas. */
-function findLT(acc){ const O=[]; acc.outputs.forEach(p=>{ if(p.state!=='disconnected') O.push(p); }); const L=O.filter(p=>/gp-?200[\s_-]*lt/i.test(p.name||'')), o=L.find(p=>!/subdevice/i.test(p.name))||L[0];
+function pairInput(out,inputs,valid){
+  const key=n=>n.toLowerCase().replace(/^midi\s*(?:in|out)\d*\s*\((.*)\)$/,'$1').replace(/\b(?:midi\s*)?(?:input|output|in|out)\b/g,'').replace(/[^a-z0-9]/g,'');
+  const list=[];
+  inputs.forEach(p=>{ if(p.state!=='disconnected'&&valid(p.name||'')) list.push(p); });
+  for(const group of [list.filter(p=>p.name===out.name),list.filter(p=>key(p.name)===key(out.name)),list]){
+    if(group.length===1) return group[0];
+    if(group.length>1) throw new PedalError('noport','Multiple matching MIDI inputs. Connect only one unit and try again.');
+  }
+}
+function inputLT(out,inputs){ return pairInput(out,inputs,n=>/gp[ _-]?200[\s_-]*lt(?![a-z])/i.test(n)); }
+function findLT(acc){ const O=[]; acc.outputs.forEach(p=>{ if(p.state!=='disconnected') O.push(p); }); const L=O.filter(p=>/gp[ _-]?200[\s_-]*lt/i.test(p.name||'')), o=L.find(p=>!/subdevice/i.test(p.name))||L[0];
   if(!o){ if(O.some(p=>/gp-?200/i.test(p.name||''))) throw new PedalError('model','this pedal is a regular GP-200 or a JR. This program is only for the GP-200LT'); throw new PedalError('noport','I could not find the GP-200LT. Check the USB cable and that it is switched on'); } return o.id; }
 
 /** Eventos: on('change'), on('state'), on('log',txt), on('note',{kind,...}) */
@@ -330,8 +340,20 @@ class Pedal{
   }
   _cid(k,id){ const d=this.cat.dec(k,id); return this.cat.enc(k,d.f,d.i); }
   /** Salva o preset da tela no slot pc. Resolve {ok, bad:[blocos que nao couberam]}. */
-  save(pc,o={}){ return this.job(null,async()=>{ this._need(); if(!(Number.isInteger(pc)&&pc>=0&&pc<256)) throw new PedalError('arg','invalid slot'); if(!o.data&&this.isLive&&pc===this.p.pc&&this.scn&&this.scn.have) return this._scStore(()=>this._store()); const src=o.data?clean(o.data):buildData(this.p,this.cat); parseData(src); const keep=this.p;
-      let r; try{ this._antes(pc,await this._origOf(pc)); r=await this._write(pc,src); }catch(e){ if(keep&&!o.data){ this.p=keep; this.dirty=true; } throw e; } if(!o.quiet||this.p){ this._adoptAll(r.now); this.dirty=false; } return r; }); }
+  async _saveError(e,g,keep){
+    if(g!==this.gen||!this.link||e.code==='gone') throw e;
+    if(this.live){ if(keep){ this.p=keep; this.dirty=true; } throw e; }
+    this.orig=null;
+    try{
+      const p=await this._load(null);
+      if(!p||!this.isLive) throw Error('connection lost');
+    }catch(read){
+      throw new PedalError('verify',e.message+'. Could not read back: '+read.message+'. Reconnect before editing.');
+    }
+    throw new PedalError(e.code||'verify',e.message+'. Save unconfirmed. The screen shows the preset read back from the unit.');
+  }
+  save(pc,o={}){ return this.job(null,async()=>{ this._need(); if(!(Number.isInteger(pc)&&pc>=0&&pc<256)) throw new PedalError('arg','invalid slot'); if(!o.data&&this.isLive&&pc===this.p.pc&&this.scn&&this.scn.have) return this._scStore(()=>this._store()); const src=o.data?clean(o.data):buildData(this.p,this.cat); parseData(src); const keep=this.p, g=this.gen;
+      let r; try{ this._antes(pc,await this._origOf(pc)); r=await this._write(pc,src); }catch(e){ return this._saveError(e,g,!o.data&&keep); } if(!o.quiet||this.p){ this._adoptAll(r.now); this.dirty=false; } return r; }); }
 }
 // ------------------------------------------------------------- cenas (docs/CENAS_LT.md): mensagem 0x1003 versao 2
 SC.mixin(Pedal,PedalError); LP.mixin(Pedal,PedalError);
@@ -420,5 +442,5 @@ function clean(x){ const d=Uint8Array.from(x), v=new DataView(d.buffer); for(let
 function frames(cmd,p){ const fr=[]; for(let off=0;off<p.length;off+=183){ const c=Math.min(183,p.length-off), f=new Uint8Array(14+2*c); f[0]=0xF0; f.set(U.NUX_ID,1); f[8]=cmd; f[9]=p.length&127; f[10]=p.length>>7; f[11]=off&127; f[12]=off>>7; for(let i=0;i<c;i++){ f[13+2*i]=p[off+i]>>4; f[14+2*i]=p[off+i]&15; } f[f.length-1]=0xF7; fr.push(f); } return fr; }
 function effMsg(k,id){ const n=[]; for(let i=0;i<4;i++){ const b=(id>>>(8*i))&255; n.push(b>>4,b&15); }
   return Uint8Array.from([0xF0,0x21,0x25,0x7E,0x47,0x50,0x2D,0x32,0x12,0x14,0,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,0,0,0,1,6,0,0,0,8,0,0,0,k&15,0,0,7,6,0,2,...n,0xF7]); }
-return {G,abAlign,abUneven,abGet,abPut,abOk,abLanes,abMove,abStart,abGain,abWarn,clean,unknowns,DIVS,eff,MODS,NB,CAB,NAM,RD,PR,Catalog,Pedal,PedalError,parseData,buildData,fromPrst,toPrst,prstSum,ascii,legal,isPerm,frames,effMsg,clamp,findLT};
+return {G,abAlign,abUneven,abGet,abPut,abOk,abLanes,abMove,abStart,abGain,abWarn,inputLT,clean,unknowns,DIVS,eff,MODS,NB,CAB,NAM,RD,PR,Catalog,Pedal,PedalError,parseData,buildData,fromPrst,toPrst,prstSum,ascii,legal,isPerm,frames,effMsg,clamp,findLT};
 });
