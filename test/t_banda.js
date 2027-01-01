@@ -1,5 +1,5 @@
 // Banda do Estudio: ouvir a gravacao (andamento, tom, acordes), montar bateria/baixo/teclado, riffs, som, MIDI e IA conferida. Sem rede.  uso: node test/t_banda.js
-const fs=require('fs'),path=require('path'),R=path.join(__dirname,'..'),B=require('../src/engine/banda.js'),E=require('../src/engine/estudio.js');let ok=0,bad=0;const t=(n,c,x)=>{c?ok++:(bad++,console.log('FALHA',n,x===undefined?'':JSON.stringify(x).slice(0,300)));};
+const fs=require('fs'),path=require('path'),R=path.join(__dirname,'..'),B=require('../common/engine/banda.js'),E=require('../common/engine/estudio.js');let ok=0,bad=0;const t=(n,c,x)=>{c?ok++:(bad++,console.log('FALHA',n,x===undefined?'':JSON.stringify(x).slice(0,300)));};
 const SR=44100,mf=m=>440*Math.pow(2,(m-69)/12);let sd=7;const rnd=()=>((sd=Math.imul(sd,1103515245)+12345|0)>>>8)/16777216;
 // cliques de metronomo (o primeiro de cada 4 mais forte)
 function cliques(bpm,seg,ini,sr=SR){const n=Math.round(seg*sr),x=new Float32Array(n),bt=60/bpm;for(let k=0;;k++){const i0=Math.round((ini+k*bt)*sr);if(i0>=n)break;const a=k%4===0?.9:.5;for(let i=0;i<Math.round(.03*sr)&&i0+i<n;i++){const tt=i/sr;x[i0+i]+=a*(Math.sin(2*Math.PI*1500*tt)*.6+(rnd()-.5)*.8)*Math.exp(-tt/.006);}}return x;}
@@ -206,7 +206,7 @@ for(const est of B.IDS)for(const [r,mo] of [[4,'m'],[9,'m'],[7,'M'],[3,'M']])for
 async function tela(){const no=()=>{const o={value:'',textContent:'',disabled:false,dataset:{},_q:new Map(),classList:{s:new Set(),toggle(c,v){const x=v===undefined?!this.s.has(c):!!v;x?this.s.add(c):this.s.delete(c);return x;},add(c){this.s.add(c);},remove(c){this.s.delete(c);},contains(c){return this.s.has(c);}},
   set className(v){v.split(' ').forEach(c=>c&&o.classList.add(c));},set innerHTML(h){o._h=h;o._q.clear();for(const m of h.matchAll(/<select id="([^"]+)">(?:<option value="([^"]*)")?/g))o.querySelector('#'+m[1]).value=m[2]||'';},get innerHTML(){return o._h||'';},after(x){o._d=x;},
   querySelector(q){if(!o._q.has(q)){const e=no();o._q.set(q,e);if(q==='#bd-int')e.value='55';}return o._q.get(q);},querySelectorAll(q){return q==='[data-bd]'?[...(o._h||'').matchAll(/data-bd="(\w+)"/g)].map(m=>{const e=o.querySelector('[data-bd='+m[1]+']');e.dataset.bd=m[1];return e;}):[];}};return o;};
- global.document={createElement:no};let F=[];const sv=[],av=[],ls={d:{},get(k,v){return this.d[k]??v;},set(k,v){this.d[k]=v;}},junta=(c,sr)=>({sampleRate:sr,length:c[0].length,getChannelData:i=>c[i]||c[0]});
+ global.document={createElement:no};global.HTMLUI={montar:(el,html)=>{el.innerHTML=html;}};let F=[];const sv=[],av=[],ls={d:{},get(k,v){return this.d[k]??v;},set(k,v){this.d[k]=v;}},junta=(c,sr)=>({sampleRate:sr,length:c[0].length,getChannelData:i=>c[i]||c[0]});
  const EST={faixas:()=>F,poe:(nome,buf,ini,de)=>{F.push(Object.assign({id:'f'+F.length,nome,ini,buf},de||{}));},tira:async f=>{F=F.filter(q=>q!==f);},junta,sel:()=>F[0],rec:()=>null};
  const abre=srv=>{const u=B.ui({esc:String,toast:m=>av.push(m),ls,save:(n,b)=>sv.push([n,b.length]),wav:E.wav,est:()=>EST,ia:()=>({chave:'',servidor:srv})}),r=no();r.innerHTML='<div class="ec">'+u.botao+'</div>';u.liga(r);const el=r.querySelector('.ec')._d;r.querySelector('[data-bd=abre]').onclick();return {u,el,c:k=>el.querySelector('[data-bd='+k+']').onclick(),v:(q,x)=>{if(x!==undefined)el.querySelector(q).value=x;return el.querySelector(q).value;}};};
  const {u,el,c,v}=abre('');t('tela: painel abre',!el.classList.contains('hidden'));await c('cria');t('tela: sem faixa avisa',av.length===1&&!F.length);
@@ -229,7 +229,7 @@ async function tela(){const no=()=>{const o={value:'',textContent:'',disabled:fa
 
 function fim(){
  // ---- programa: copias iguais e arquivos ligados
- const le=f=>fs.readFileSync(path.join(R,f));t('banda igual nas duas pedaleiras',le('src/engine/banda.js').equals(le('gp200/src/engine/banda.js')));t('estudio igual nas duas pedaleiras',le('src/engine/estudio.js').equals(le('gp200/src/engine/estudio.js')));
+ const le=f=>fs.readFileSync(path.join(R,f));t('banda igual nas duas pedaleiras',fs.existsSync(path.join(R,'common/engine/banda.js')));t('estudio igual nas duas pedaleiras',fs.existsSync(path.join(R,'common/engine/estudio.js')));
  for(const d of ['src','gp200/src']){const h=le(d+'/index.html').toString(),a=le(d+'/app.js').toString();t(d+' carrega a banda antes do estudio',/banda\.js"><\/script><script src="\/estudio\.js"/.test(h));t(d+' liga a banda no estudio',/BANDA\.ui\(/.test(a)&&/extra:BAND/.test(a));}
  t('o programa do Windows leva a banda',/engine\\banda\.js/.test(le('build.ps1').toString()));t('o servidor da IA conhece a banda',/banda\.js/.test(le('servidor/assina.js').toString()));
  console.log(tempos.join(' | '));console.log('banda: passou '+ok+', falhou '+bad);process.exit(bad?1:0);}

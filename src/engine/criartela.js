@@ -11,7 +11,7 @@ async function acesso(){ const s=sessao(); if(!s) return null; if(s.vence-60000>
   try{ const n=await T.token(fx,{chave:chave(),refresh:s.refresh}); x.ls.set('t3k',n); return n.access; }catch(e){ x.ls.set('t3k',null); return null; } }
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 /* Abre um endereco do TONE3000 no navegador. No programa do Windows quem abre e o proprio programa; no Mac (sem o programa por tras), uma aba nova. */
-const abreSite=async u=>{ if(await x.site(u)) return true; try{ window.open(u,'_blank','noopener'); }catch(e){} return true; };
+const abreSite=async u=>{ if(await x.site(u)) return true; try{ window.open(u,'_blank','noopener'); }catch(e){ AVISOS.erro('Could not open the website in the browser.',e); } return true; };
 /** Login so onde o programa pode receber a volta do TONE3000 (no Mac nao pode: fica o caminho de baixar e arrastar). */
 const podeEntrar=()=>!!chave()&&x.podeEntrar!==false;
 /** Login no navegador do sistema. O programa abre a pagina do TONE3000 e espera a volta em /t3k/volta. */
@@ -74,7 +74,7 @@ function proximo(i){ if(i.tipo==='aidax') return '<div class="row"><button data-
   if(i.tipo==='nam') return '<div class="row"><button data-modo2="nome">Look for the A2 version</button></div>'; return ''; }
 function passoFeito(){ const f=M.feito; return '<h3>Done</h3><p>'+f.texto+'</p>'+(f.k?'<p class="mut">To match the volume of the other presets, use <b>Equal volume</b>. To keep it in the preset, click <b>Save</b>.</p>':'')+'<div class="row">'+(f.desfaz?'<button id="cdz">Undo</button>':'')+'<button id="cnv" class="pri">Create another</button></div>'; }
 function tela(){ if(!el||M.fim) return; const h=M.ocup?'<p>'+esc(M.ocup)+'</p><div class="bar"><i style="width:100%"></i></div>':M.passo==='bloco'?passoBloco():M.passo==='pedir'?passoPedir():M.passo==='zip'?passoZip():M.passo==='conferir'?passoConferir():passoFeito();
-  el.innerHTML=h; liga(); }
+  HTMLUI.montar(el, h); liga(); }
 /* Outra janela (pergunta, nome, barra de progresso) fecha esta. reabre() volta para onde estava. */
 const reabre=()=>M.fim?abrir(true):tela();
 const vai=f=>Promise.resolve().then(f).catch(e=>{ M.ocup=''; x.toast('Error: '+e.message,true); reabre(); });
