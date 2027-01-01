@@ -338,7 +338,7 @@ class Pedal{
       else{ await this._model(k,old,this.o.recMs||400); now=await this._active();                               // recusa: o ID antigo de volta conserta o bloco
         const m=cur&&this.cat.at(k,cur.f,cur.i,keep);
         if(m&&now.blocks[k].id===old) for(const q of m.p.slice().sort((x,y)=>(x.sy!==undefined)-(y.sy!==undefined))) if(Number.isFinite(keep[q.s])&&Math.abs(now.blocks[k].fl[q.s]-keep[q.s])>1e-4){ await this._param(k,q.s,keep[q.s]); now.blocks[k].fl[q.s]=keep[q.s]; }
-        res=now.blocks[k].id===old?{ok:false,why:'mem',msg:'It did not fit: the pedal has no memory for one more effect in this preset. The block went back to what it was.'}
+        res=now.blocks[k].id===old?{ok:false,why:'mem',msg:'The pedal did not confirm the change. The previous block was restored. No reason was reported.'}
           :{ok:false,why:'lost',msg:'The pedal did not confirm the change. The screen shows what it has now.'}; }
       gone(); if(this.q.some(j=>j.key==='ab')) this._route(now,p); this._adopt(now); if(res.ok) this.dirty=true; return res;
     }finally{ this.own=false; this.busy=''; this.emit('state'); }

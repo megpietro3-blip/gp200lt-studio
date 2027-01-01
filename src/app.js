@@ -143,7 +143,7 @@ async function change(k,f,i){ if(!ped.p) return; if(S.lib) return toast('Wait fo
   try{ const r=await ped.swap(k,f,i,o); vt=null; drawModels(); if(!r||r.why==='trocado') return r;
     if(r.ok){ SCUI.trocou(k,velho); refit(); if(r.saved) toast('Preset saved with the change.'); if(ped.p&&had!==JSON.stringify([ped.p.exp.filter(e=>e.mod===k).length,ped.p.quick.filter(e=>e.mod===k).length])) toast('The pedal released the controls (expression / quick access) that were on this block.'); return r; }
     if(r.why==='nam2'){ if(await ask('Only 1 NAM fits per preset','<p>'+esc(r.msg)+'</p><p>Shall I empty block '+MODS[r.at]+' and put the NAM in block '+MODS[k]+'.</p>','Move here')){ await change(r.at,r.at,cat.count(r.at)); const x=ped.info(r.at).d; if(x&&x.none) return change(k,f,i); } return r; }
-    await tell(r.why==='mem'?'It did not fit in the preset':r.why==='cena'?'This is changed in the Base':'Change not confirmed','<p>'+esc(r.msg)+'</p>'+(r.why==='mem'?'<p>Empty or simplify another block and try again.</p>':'')); return r; }catch(e){ fail(e); drawModels(); } }
+    await tell(r.why==='mem'?'Change not confirmed':r.why==='cena'?'This is changed in the Base':'Change not confirmed','<p>'+esc(r.msg)+'</p>'+(r.why==='mem'?'<p>Check the installation and firmware compatibility. Bypassing a block does not empty it.</p>':'')); return r; }catch(e){ fail(e); drawModels(); } }
 
 // ---------------------------------------------------------------- preset: cartao, lista, informacoes
 function drawPatch(){ drawHist(); const p=ped.p, act=document.activeElement, put=(i,v)=>{ if($(i)!==act) $(i).value=v; }; for(const i of ['pnm','pvol','ppan','ptempo','pstyle','iauthor','inote','b-set','t-as','t-out']) $(i).disabled=!p; $('t-save').disabled=!ped.isLive; $('t-undo').disabled=!(ped.isLive&&ped.undo[p.pc]); $('t-names').disabled=!ped.link; $('pprev').disabled=$('pnext').disabled=!ped.isLive;
@@ -209,7 +209,28 @@ async function fxFaz(txt,f){ if(!free()) return null; S.lib=true; draw(); try{ r
 /** Efeito proprio para a pedaleira: passa pelo portao, grava e diz como voltar se parar no meio. o: {receita, onde} (efeitotela.js). */
 async function fxGrava(k,b,o){ o=o||{}; const R=await PT.passa(Object.assign({nome:EFEITO.ler(b).nome,dados:b,origem:{criadoPor:o.receita?'programa':'importado'}},o.esquema?{esquema:Object.assign({receita:o.receita},o.esquema)}:{receita:o.receita||undefined}),ptx(),{onde:o.onde||'',copia:'“Remove”, on the effects screen, brings back this place\'s factory effect.'}); if(!R) return null;
   const g=await fxFaz('Writing the effect to the pedal',p=>PT.grava(R,()=>ped.fxInstall(k,b,p))); await PT.depois(R,!!g,{onde:o.onde||'',conferido:!!g,nada:!!(R.gravacao&&R.gravacao.codigo==='inuse'),recupera:'Use “Remove”, on the effects screen, to go back to this place\'s factory effect, and write again.'}); return g; }
-async function fxUsa(f,i){ if(!free()) return; const vz=k=>{ const d=ped.info(k).d; return d&&d.none; }, k=[f,...ped.p.chain].find(vz); if(k===undefined) return toast('There is no empty block in this preset. Choose a block and change its effect.',true); pick1(k); const r=await change(k,f,i); if(r&&r.ok&&ped.p&&!ped.p.blocks[k].on) ped.setBypass(k,true); return r; }
+async function fxUsa(f,i){
+  if(!free()||!ped.p) return;
+  const p=ped.p, foto=p.blocks.map(b=>b.id).join(), m=cat.model(f,i);
+  const op=p.chain.filter(k=>allowed(k,f,m)&&(ped.abOk!==false||k===f));
+  const vazio=op.find(k=>ped.info(k).none);
+  const lista=op.map(k=>{const x=ped.info(k); return '<option value="'+k+'"'+(vazio===k?' selected':'')+'>'+esc(MODS[k]+' — '+(x.none?'Empty':x.m?x.m.n:'?'))+'</option>';});
+  if(!lista.length) return toast('No compatible block.',true);
+  const k=await dlg({small:true,title:'Choose a preset block',html:'<p>The library slot and preset block are separate. A bypassed effect still occupies its block.</p><select aria-label="Bloco">'+lista.join('')+'</select>',buttons:[['Cancel',null],['Use',true,'pri']],collect:bd=>Number(bd.querySelector('select').value)});
+  if(!op.includes(k)) return;
+  if(ped.p!==p||foto!==p.blocks.map(b=>b.id).join()||!free()) return;
+  const x=ped.info(k);
+  if(x.d&&x.d.f===f&&x.d.i===i){pick1(k); if(!p.blocks[k].on) ped.setBypass(k,true); return;}
+  if(!x.none&&!await ask('Replace effect?', '<p>'+esc(MODS[k]+' — '+(x.m?x.m.n:'?'))+'</p>','Replace')) return;
+  if(ped.p!==p||foto!==p.blocks.map(b=>b.id).join()||!free()) return;
+  pick1(k);
+  const r=await change(k,f,i);
+  if(r&&r.ok&&ped.p&&ped.p.pc===p.pc&&!ped.p.blocks[k].on) ped.setBypass(k,true);
+  if(r&&r.why==='mem'&&!r.saved&&ped.p&&ped.p.pc===p.pc&&await ask('Try another block?', '<p>The effect is still in the library. No need to install it again.</p>', 'Choose block')){
+    if(ped.p&&ped.p.pc===p.pc) return fxUsa(f,i);
+  }
+  return r;
+}
 const FX=EFEITOTELA({vst:ST.vst?async b=>{ const r=await fetch('/api/vst',{method:'POST',headers:{'X-Token':ST.token||''},body:b}); if(/json/.test(r.headers.get('Content-Type')||'')){ const j=await r.json(); if(j.err) throw Error(j.err); return null; } if(!r.ok) throw Error('the program did not respond'); const a=await r.arrayBuffer(), n=new DataView(a).getUint32(0,true); return {nome:new TextDecoder().decode(new Uint8Array(a,4,n)),som:new Float32Array(a.slice(4+n))}; }:null,exeVelho:!!ST.token&&!ST.vst,trocaExe:()=>window.APP.UP.baixar(),dlg,esc,toast,ls,ia:IA,cat,cor:COL,pick,saveFile,ped,lugares:INSTALA.LT,ocupado:()=>!free(),grava:fxGrava,tira:k=>fxFaz('Removing the effect',()=>ped.fxRemove(k)),usar:fxUsa,esquema:{abrir:o=>ESQ.abrir(o)}}); on('b-efx','click',()=>FX.abrir());
 const ESQ=ESQUEMATELA({dlg,esc,toast,ls,pick,saveFile,modelo:'lt',ia:IA,db:PACOTE.DB,instala:(n,b,m,r,e)=>FX.instala(n,b,m,r,e),guarda:r=>FX.junta(EFEITO.curto(r)),desfaz:'Use “Remove”, on the effects screen, to go back to the factory effect in the chosen place. The new effect stays in “Saved by you”.'});
 const SOM=SOMTELA({dlg,esc,toast,ls,ped,pick,ia:IA,cat,aparelho:'lt',nome:i=>S.names[i]||'',slot:i=>U.pcToSlotName(i),livre:free,sair:leave,mostra:()=>{ drawList(); showCur(); },troca:change,move}); on('t-vol','click',()=>SOM.volume()); on('t-cop','click',()=>SOM.copiar());
